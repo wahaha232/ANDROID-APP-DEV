@@ -170,10 +170,10 @@ class DriveSyncManager(
         if (existing.isFailure) {
             // 查詢失敗（網路／API 錯誤）不能等同於「不存在」：若直接上傳，同名檔會變成重複檔案。
             // 上傳整體失敗比產生重複檔更好，下次同步可重試。
-            return Result.failure(existing.exceptionOrNull() ?: IllegalStateException("failed to check existing file"))
+            return@withContext Result.failure(existing.exceptionOrNull() ?: IllegalStateException("failed to check existing file"))
         }
         existing.getOrNull()
-            ?.let { return Result.success(it) }
+            ?.let { return@withContext Result.success(it) }
             ?: uploadFile(accessToken, parentFolderId, file, mimeType)
     }
 
