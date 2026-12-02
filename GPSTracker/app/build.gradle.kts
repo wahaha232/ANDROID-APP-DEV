@@ -59,7 +59,7 @@ android {
         // 移除約可省 23 MB（APK 67.8 → ~44.6 MB）。CI 發布的是 debug APK，
         // 因此必須放在 defaultConfig 才會生效；代價是 x86_64 模擬器無法安裝此 APK。
         ndk {
-            abiFilters = setOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
