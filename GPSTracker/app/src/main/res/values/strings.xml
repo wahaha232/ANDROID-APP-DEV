@@ -205,6 +205,9 @@
     <string name="history_008">上傳中</string>
     <string name="history_009">已上傳</string>
     <string name="history_010">上傳失敗</string>
+    <string name="history_summary_distance">總里程</string>
+    <string name="history_summary_count">活動次數</string>
+    <string name="history_summary_count_unit">趟</string>
 
     <!-- common -->
     <string name="common_001">關閉</string>
@@ -336,6 +339,7 @@
     <string name="recap_prev_delta">較%1$s %2$s（%3$s）</string>
     <string name="recap_chart_month">每月里程</string>
     <string name="recap_chart_day">每日里程</string>
+    <string name="recap_chart_max">單一期間最高 %1$s km</string>
     <string name="recap_modes">移動方式</string>
     <string name="recap_highlights">亮點</string>
     <string name="recap_longest">最長一趟</string>

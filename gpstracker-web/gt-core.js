@@ -590,7 +590,7 @@
     activityTitle: activityTitle, filterTracks: filterTracks, sortTracks: sortTracks, groupByMonth: groupByMonth,
     downsample: downsample, routeProject: routeProject, routePath: routePath, routeTiles: routeTiles,
     isPhotoPath: isPhotoPath, photoMarks: photoMarks, photoStep: photoStep,
-    splits: splits, fastestSlowest: fastestSlowest, movingSeconds: movingSeconds, timeBreakdown: timeBreakdown,
+    splits: splits, fastestSlowest: fastestSlowest, movingSeconds: movingSeconds, timeBreakdown: timeBreakdown, havMeters: havMeters,
     valueSeries: valueSeries, rampColor: rampColor, valueRange: valueRange, colorSegments: colorSegments, highlights: highlights, RAMPS: RAMPS, trackFields: trackFields, hasAltitude: hasAltitude,
     modeBreakdown: modeBreakdown, gpx: gpx, elapsedAt: elapsedAt
   };

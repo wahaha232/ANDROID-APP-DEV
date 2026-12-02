@@ -152,8 +152,25 @@ class WebDashboardUploader(
             if (response.code == 404) return null
             if (!response.isSuccessful) throw GitHubApiException(response.code, response.body?.string().orEmpty())
             val json = JSONObject(response.body?.string().orEmpty())
-            val raw = json.optString("content").replace("\n", "").replace("\r", "")
-            val decoded = if (raw.isEmpty()) "" else String(Base64.decode(raw, Base64.DEFAULT), Charsets.UTF_8)
+            val decoded: String = if (json.isNull("content")) {
+                // 檔案超過 1 MB 時 GitHub 不回傳 content，只回傳 download_url；
+                // 直接以同一個 token 下載 blob，否則 manifest.json 等 grows 到 1 MB 以上會讀成空字串、JSON 解析失敗。
+                val downloadUrl = json.optString("download_url")
+                if (downloadUrl.isEmpty()) throw GitHubApiException(500, "GitHub returned no content or download_url")
+                val dlRequest = Request.Builder()
+                    .url(downloadUrl)
+                    .header("Authorization", "Bearer $token")
+                    .header("User-Agent", "GPSTracker-Android")
+                    .get()
+                    .build()
+                client.newCall(dlRequest).execute().use { dlResponse ->
+                    if (!dlResponse.isSuccessful) throw GitHubApiException(dlResponse.code, dlResponse.body?.string().orEmpty())
+                    dlResponse.body?.string() ?: ""
+                }
+            } else {
+                val raw = json.optString("content").replace("\n", "").replace("\r", "")
+                if (raw.isEmpty()) "" else String(Base64.decode(raw, Base64.DEFAULT), Charsets.UTF_8)
+            }
             return ContentFile(decoded, json.optString("sha").ifBlank { null })
         }
     }
@@ -338,15 +355,12 @@ class WebDashboardUploader(
 
         private fun <T> downsample(list: List<T>, max: Int): List<T> {
             if (list.size <= max) return list
-            val step = list.size.toDouble() / max
+            // 等距取樣（含首尾）：第 k 點落在 index = k * (n-1) / (max-1)，
+            // 恰好回傳 max 個點且首尾保留，避免固定步長補點讓結果變成 max+1（體積上限被突破）。
             val out = ArrayList<T>(max)
-            var i = 0.0
-            while (i < list.size) {
-                out.add(list[i.toInt()])
-                i += step
+            for (k in 0 until max) {
+                out.add(list[(k * (list.size - 1)) / (max - 1)])
             }
-            // 固定步長取樣會漏掉最後一點（終點）；補上，避免軌跡少畫最後一段。
-            if (out.last() !== list.last()) out.add(list.last())
             return out
         }
 

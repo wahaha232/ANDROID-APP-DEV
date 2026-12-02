@@ -1,5 +1,10 @@
 package com.startinsnow.gpstracker.ui.nav
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -60,7 +65,17 @@ fun GpsTrackerNavHost(navController: NavHostController = rememberNavController()
         NavHost(
             navController = navController,
             startDestination = Routes.HOME,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding),
+            // 畫面切換以「淡入 + 輕微水平位移」呈現，讓頁面轉場有一致的節奏感；
+            // 返回時方向相反，符合 Android 的導覽直覺。
+            enterTransition = {
+                fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 }
+            },
+            exitTransition = { fadeOut(tween(140)) },
+            popEnterTransition = { fadeIn(tween(220)) },
+            popExitTransition = {
+                fadeOut(tween(140)) + slideOutHorizontally(tween(220)) { it / 14 }
+            }
         ) {
             composable(Routes.HOME) {
                 HomeScreen(

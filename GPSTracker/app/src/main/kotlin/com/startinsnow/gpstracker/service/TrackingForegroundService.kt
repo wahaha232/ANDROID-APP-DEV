@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -77,6 +79,10 @@ class TrackingForegroundService : LifecycleService() {
 
     private var isPaused = false
     private var isAutoPaused = false
+
+    /** 暫停／恢復／收尾對 track 狀態的資料庫寫入共用同一把鎖，保證順序：
+     * 否則「自動暫停→立刻恢復」時，PAUSED 與 RECORDING 兩筆寫入可能並行、最終狀態被寫成 PAUSED。 */
+    private val trackStatusLock = Mutex()
     private var autoPauseEnabled = true
     /** 使用者設定的「靜止多久後自動暫停」（毫秒）；預設 60 秒，見 AutoPauseDelay。 */
     private var autoPauseThresholdMs = AUTO_PAUSE_THRESHOLD_MS
@@ -537,9 +543,11 @@ class TrackingForegroundService : LifecycleService() {
         val id = trackId
         if (id != null) {
             lifecycleScope.launch {
-                runCatching {
-                    app.trackRepository.setStatus(id, TrackStatus.PAUSED)
-                    app.trackRepository.closeOpenMovementSegment(id, System.currentTimeMillis())
+                trackStatusLock.withLock {
+                    runCatching {
+                        app.trackRepository.setStatus(id, TrackStatus.PAUSED)
+                        app.trackRepository.closeOpenMovementSegment(id, System.currentTimeMillis())
+                    }
                 }
             }
         }
@@ -561,7 +569,11 @@ class TrackingForegroundService : LifecycleService() {
         activeSegmentStartElapsedMs = SystemClock.elapsedRealtime()
         val id = trackId
         if (id != null) {
-            lifecycleScope.launch { runCatching { app.trackRepository.setStatus(id, TrackStatus.RECORDING) } }
+            lifecycleScope.launch {
+                trackStatusLock.withLock {
+                    runCatching { app.trackRepository.setStatus(id, TrackStatus.RECORDING) }
+                }
+            }
         }
         TrackingStateHolder.update { it.copy(status = TrackStatus.RECORDING, isAutoPaused = false) }
         updateNotification()
@@ -606,29 +618,32 @@ class TrackingForegroundService : LifecycleService() {
             try {
                 // 寫入最終資料絕不可被取消（例如 Service 被停掉），否則軌跡會永遠停在「錄製中」。
                 withContext(NonCancellable) {
-                    runCatching {
-                        if (hadOpenOutage) {
-                            app.trackRepository.endOutageIfNeeded(id, System.currentTimeMillis())
+                    // 先等掉尚未完成的暫停／恢復狀態寫入，避免它們在 finalize 之後把狀態寫回 PAUSED／RECORDING。
+                    trackStatusLock.withLock {
+                        runCatching {
+                            if (hadOpenOutage) {
+                                app.trackRepository.endOutageIfNeeded(id, System.currentTimeMillis())
+                            }
+                            val endTimestampMs = System.currentTimeMillis()
+                            val resolvedSteps = resolveFinalStepCount(id, finalSteps, endTimestampMs)
+                            app.trackRepository.finalizeTrack(
+                                trackId = id,
+                                endTimestampMs = endTimestampMs,
+                                stepCount = resolvedSteps.steps,
+                                stepSource = resolvedSteps.sourceTag,
+                                activeDurationMs = finalActiveDurationMs,
+                                snapshotDistanceMeters = finalDistanceMeters,
+                                snapshotAvgSpeedMps = finalAvgSpeedMps,
+                                snapshotMaxSpeedMps = finalMaxSpeedMps,
+                                snapshotPointCount = finalPointCount
+                            )
+                            // Zepp Life 等來源常比結束錄製晚才同步到 Health Connect：延後補讀，讀到就更新這筆步數。
+                            if (resolvedSteps.sourceTag != StepSourceTag.SENSOR) StepResyncWorker.schedule(applicationContext, id)
+                        }.onFailure {
+                            TrackingStateHolder.postMessage(getString(R.string.service_010, it.message ?: it.message ?: it::class.java.simpleName))
+                            // 最後防線：至少把它從「錄製中」收尾，避免留下永遠無法結束的幽靈記錄。
+                            runCatching { app.trackRepository.abandonTrack(id) }
                         }
-                        val endTimestampMs = System.currentTimeMillis()
-                        val resolvedSteps = resolveFinalStepCount(id, finalSteps, endTimestampMs)
-                        app.trackRepository.finalizeTrack(
-                            trackId = id,
-                            endTimestampMs = endTimestampMs,
-                            stepCount = resolvedSteps.steps,
-                            stepSource = resolvedSteps.sourceTag,
-                            activeDurationMs = finalActiveDurationMs,
-                            snapshotDistanceMeters = finalDistanceMeters,
-                            snapshotAvgSpeedMps = finalAvgSpeedMps,
-                            snapshotMaxSpeedMps = finalMaxSpeedMps,
-                            snapshotPointCount = finalPointCount
-                        )
-                        // Zepp Life 等來源常比結束錄製晚才同步到 Health Connect：延後補讀，讀到就更新這筆步數。
-                        if (resolvedSteps.sourceTag != StepSourceTag.SENSOR) StepResyncWorker.schedule(applicationContext, id)
-                    }.onFailure {
-                        TrackingStateHolder.postMessage(getString(R.string.service_010, it.message ?: it::class.java.simpleName))
-                        // 最後防線：至少把它從「錄製中」收尾，避免留下永遠無法結束的幽靈記錄。
-                        runCatching { app.trackRepository.abandonTrack(id) }
                     }
                 }
             } finally {

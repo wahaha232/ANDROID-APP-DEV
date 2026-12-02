@@ -75,7 +75,16 @@ test("實際軌跡檔：分段與移動時間合理", () => {
     const sp = G.splits(t.points);
     for (const s of sp) assert.ok(s.seconds > 0 && Number.isFinite(s.avgKmh) && s.avgKmh < 400, e.trackId + " 第 " + s.index + " 段 " + s.avgKmh);
     const totalKm = sp.reduce((a, s) => a + s.distanceM, 0) / 1000;
-    assert.ok(totalKm <= t.distanceMeters / 1000 * 1.05 + 0.2, "分段距離不會比整趟還多");
+    // 分段距離是「匯出的點路徑」的加總（只計 dt<=120 的段，並捨去 <100m 的尾段），
+    // 所以基準應為點路徑的 haversine 總長，而非 distanceMeters（那是快照距離，不含暫停期間的位移）。
+    // 以點路徑為基準，可確保分段不會重複計算而超過實際點路徑長度。
+    const pts = t.points;
+    let rawM = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      if (a && b && isFinite(a[0]) && isFinite(a[1]) && isFinite(b[0]) && isFinite(b[1])) rawM += G.havMeters(a, b);
+    }
+    assert.ok(totalKm <= rawM / 1000 + 1e-6, "分段距離不會比點路徑還多");
     const tb = G.timeBreakdown(t, G.movingSeconds(t.points));
     assert.ok(tb.movingSec <= tb.activeSec + 1e-9 && tb.elapsedSec >= tb.activeSec - 1e-9);
   }

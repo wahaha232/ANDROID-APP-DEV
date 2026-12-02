@@ -20,19 +20,28 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +74,8 @@ fun HistoryScreen(
     val tracks = tracksOrNull ?: emptyList()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
+    // 滑動刪除只「請求」刪除，實際刪除要在確認對話框按下刪除才執行，避免誤刪。
+    var pendingDelete by remember { mutableStateOf<TrackEntity?>(null) }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -116,12 +127,152 @@ fun HistoryScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (tracks.isNotEmpty()) {
+                        item { HistorySummary(tracks) }
+                    }
                     items(tracks, key = { it.trackId }) { track ->
-                        TrackCard(track = track, edit = edits[track.trackId], dateFormat = dateFormat, onClick = { onOpenTrack(track.trackId) })
+                        SwipeableTrackRow(
+                            track = track,
+                            edit = edits[track.trackId],
+                            dateFormat = dateFormat,
+                            onClick = { onOpenTrack(track.trackId) },
+                            onDeleteRequest = { pendingDelete = track }
+                        )
                     }
                 }
             }
         }
+
+        pendingDelete?.let { track ->
+            AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title = { Text(stringResource(R.string.detail_033)) },
+                text = { Text(stringResource(R.string.detail_034)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteTrack(track.trackId)
+                            pendingDelete = null
+                        }
+                    ) {
+                        Text(
+                            stringResource(R.string.detail_035),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDelete = null }) {
+                        Text(stringResource(R.string.detail_036))
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** 歷史清單上方的彙總卡：總里程與活動次數，讓使用者一眼看到整體累積。 */
+@Composable
+private fun HistorySummary(tracks: List<TrackEntity>) {
+    val totalKm = tracks.sumOf { it.distanceMeters } / 1000.0
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SummaryStat(
+                value = "%.1f".format(totalKm),
+                unit = "km",
+                label = stringResource(R.string.history_summary_distance)
+            )
+            SummaryStat(
+                value = tracks.size.toString(),
+                unit = stringResource(R.string.history_summary_count_unit),
+                label = stringResource(R.string.history_summary_count)
+            )
+            SummaryStat(
+                value = tracks.sumOf { it.stepCount }.toString(),
+                unit = "",
+                label = stringResource(R.string.settings_019)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryStat(value: String, unit: String, label: String) {
+    Column {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            if (unit.isNotEmpty()) {
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
+            }
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 可左右滑動刪除的紀錄列；滑動後跳出確認，避免誤刪。 */
+@Composable
+private fun SwipeableTrackRow(
+    track: TrackEntity,
+    edit: com.startinsnow.gpstracker.core.edits.TrackEdit?,
+    dateFormat: SimpleDateFormat,
+    onClick: () -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) onDeleteRequest()
+            false
+        }
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 22.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.detail_032),
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+    ) {
+        TrackCard(
+            track = track,
+            edit = edit,
+            dateFormat = dateFormat,
+            onClick = onClick
+        )
     }
 }
 

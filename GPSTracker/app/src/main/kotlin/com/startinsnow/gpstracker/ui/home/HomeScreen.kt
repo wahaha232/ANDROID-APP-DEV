@@ -6,6 +6,15 @@ import android.content.pm.PackageManager
 import com.startinsnow.gpstracker.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -216,10 +225,18 @@ fun HomeScreen(
                 }
             }
 
-            state.message?.let { message ->
-                item {
+            item {
+                // 提示訊息用展開／收合動畫進出，避免突然出現或消失造成版面跳動。
+                val message = state.message
+                var lastMessage by remember { mutableStateOf("") }
+                LaunchedEffect(message) { if (message != null) lastMessage = message }
+                AnimatedVisibility(
+                    visible = message != null,
+                    enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
+                ) {
                     InfoBanner(
-                        text = message,
+                        text = message ?: lastMessage,
                         color = MaterialTheme.colorScheme.error,
                         icon = Icons.Filled.ErrorOutline,
                         onDismiss = { com.startinsnow.gpstracker.service.TrackingStateHolder.clearMessage() }
@@ -346,10 +363,22 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val fg = MaterialTheme.colorScheme.onPrimary
     val fgMuted = fg.copy(alpha = 0.85f)
+    // 數值以動畫過渡，記錄中距離／速度跳動時更平順。
+    val animatedKm by animateFloatAsState(
+        targetValue = (state.distanceMeters / 1000.0).toFloat(),
+        animationSpec = tween(600, easing = FastOutSlowInEasing),
+        label = "homeDistanceKm"
+    )
+    val animatedSpeed by animateFloatAsState(
+        targetValue = state.currentSpeedKmh.toFloat(),
+        animationSpec = tween(400, easing = FastOutSlowInEasing),
+        label = "homeSpeedKmh"
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
+            .animateContentSize()
             .background(
                 Brush.linearGradient(
                     listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
@@ -383,7 +412,7 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
             if (isActive) {
                 Column {
                     Text(
-                        "%.2f".format(state.distanceMeters / 1000.0),
+                        "%.2f".format(animatedKm),
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
                         color = fg
@@ -399,7 +428,7 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     HeroStat(formatDuration(state.durationMs), context.getString(R.string.home_010), fg)
-                    HeroStat("%.1f".format(state.currentSpeedKmh), "km/h", fg)
+                    HeroStat("%.1f".format(animatedSpeed), "km/h", fg)
                     HeroStat(state.stepCount.toString(), context.getString(R.string.settings_019), fg)
                 }
             } else {

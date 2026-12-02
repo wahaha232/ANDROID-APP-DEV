@@ -2,6 +2,8 @@ package com.startinsnow.gpstracker.ui.recap
 
 import android.app.Application
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -193,14 +196,32 @@ private fun StatsCard(r: RecapResult) {
 
 @Composable
 private fun ChartCard(r: RecapResult) {
-    val max = r.buckets.maxOf { it.km }
+    val max = r.buckets.maxOfOrNull { it.km } ?: 0.0
+    // 切換年份／月份時長條由零長到定位，讓圖表變化看得出來。
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(max) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(600))
+    }
     SectionCard(stringResource(if (r.month == 0) R.string.recap_chart_month else R.string.recap_chart_day)) {
+        if (max > 0) {
+            Text(
+                stringResource(R.string.recap_chart_max, "%,.1f".format(max)),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Row(Modifier.fillMaxWidth().height(140.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
             r.buckets.forEach { b ->
                 val frac = if (max > 0) (b.km / max).toFloat() else 0f
+                val shown = (frac * progress.value).coerceIn(0f, 1f)
                 Box(
-                    Modifier.weight(1f).fillMaxHeight(if (b.km > 0) frac.coerceIn(0.02f, 1f) else 0f)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                    Modifier.weight(1f)
+                        .fillMaxHeight(if (b.km > 0) shown.coerceIn(0.02f, 1f) else 0f)
+                        .background(
+                            if (b.km == max) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
+                        )
                 )
             }
         }

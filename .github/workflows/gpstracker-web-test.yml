@@ -37,3 +37,4 @@ jobs:
           node --test
           tests/pages.test.js tests/challenges.test.js tests/gt-core.test.js tests/gt-metro.test.js
           tests/route-features.test.js tests/recap.test.js tests/splits.test.js tests/gpx.test.js tests/photos.test.js
+          tests/device.test.js tests/security.test.js
