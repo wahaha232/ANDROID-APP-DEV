@@ -214,16 +214,24 @@ fun AutoUpdatePrompt() {
             },
         )
     }
-    if (controller.downloading) {
+    var backgroundDownloading by remember { mutableStateOf(false) }
+    LaunchedEffect(controller.downloading) {
+        if (!controller.downloading) backgroundDownloading = false
+    }
+    if (controller.downloading && !backgroundDownloading) {
         AlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = { backgroundDownloading = true },
             title = { Text(androidx.compose.ui.res.stringResource(R.string.update_downloading)) },
             text = {
                 val p = controller.progress
                 if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             },
-            confirmButton = {},
+            confirmButton = {
+                TextButton(onClick = { backgroundDownloading = true }) {
+                    Text(androidx.compose.ui.res.stringResource(R.string.update_background))
+                }
+            },
         )
     }
     // 自動流程出錯（簽章不同、權限等）時才說明；成功安裝會交給系統畫面。

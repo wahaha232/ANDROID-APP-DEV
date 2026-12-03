@@ -1,10 +1,13 @@
 package com.startinsnow.gpstracker.ui.nav
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -51,7 +54,11 @@ fun GpsTrackerNavHost(navController: NavHostController = rememberNavController()
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBottomBar) {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 }
+            ) {
                 GpsBottomBar(currentRoute = currentRoute) { destination ->
                     navController.navigate(destination.route) {
                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -62,19 +69,25 @@ fun GpsTrackerNavHost(navController: NavHostController = rememberNavController()
             }
         }
     ) { innerPadding ->
+        val topLevelRoutes = TopLevelDestination.entries.map { it.route }.toSet()
         NavHost(
             navController = navController,
             startDestination = Routes.HOME,
             modifier = Modifier.padding(innerPadding),
-            // 畫面切換以「淡入 + 輕微水平位移」呈現，讓頁面轉場有一致的節奏感；
-            // 返回時方向相反，符合 Android 的導覽直覺。
+            // 同層級底部 Tab 切換採純淡入淡出（符合 M3 規範）；進入子頁面則保留輕微水平推入。
             enterTransition = {
-                fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 }
+                val isTabSwitch = initialState.destination.route in topLevelRoutes &&
+                    targetState.destination.route in topLevelRoutes
+                if (isTabSwitch) fadeIn(tween(180))
+                else fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 }
             },
             exitTransition = { fadeOut(tween(140)) },
-            popEnterTransition = { fadeIn(tween(220)) },
+            popEnterTransition = { fadeIn(tween(200)) },
             popExitTransition = {
-                fadeOut(tween(140)) + slideOutHorizontally(tween(220)) { it / 14 }
+                val isTabSwitch = initialState.destination.route in topLevelRoutes &&
+                    targetState.destination.route in topLevelRoutes
+                if (isTabSwitch) fadeOut(tween(140))
+                else fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { it / 14 }
             }
         ) {
             composable(Routes.HOME) {
@@ -109,7 +122,10 @@ fun GpsTrackerNavHost(navController: NavHostController = rememberNavController()
                 HistoryScreen(onOpenTrack = { trackId -> navController.navigate(Routes.detail(trackId)) { launchSingleTop = true } })
             }
             composable(Routes.RECAP) {
-                com.startinsnow.gpstracker.ui.recap.RecapScreen(onBack = { navController.popBackStack() })
+                com.startinsnow.gpstracker.ui.recap.RecapScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenTrack = { trackId -> navController.navigate(Routes.detail(trackId)) { launchSingleTop = true } }
+                )
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen()

@@ -3,7 +3,6 @@ package com.startinsnow.gpstracker.ui.home
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import com.startinsnow.gpstracker.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -15,7 +14,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,23 +34,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,11 +67,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.startinsnow.gpstracker.R
 import com.startinsnow.gpstracker.core.model.TrackStatus
 import com.startinsnow.gpstracker.data.db.TrackEntity
 import com.startinsnow.gpstracker.export.BaseMapType
@@ -76,6 +91,8 @@ import com.startinsnow.gpstracker.ui.components.InfoBanner
 import com.startinsnow.gpstracker.ui.components.SectionHeader
 import com.startinsnow.gpstracker.ui.components.formatDuration
 import com.startinsnow.gpstracker.ui.components.formatDurationShort
+import com.startinsnow.gpstracker.ui.components.modeLabelRes
+import com.startinsnow.gpstracker.ui.components.openAppSettings
 import com.startinsnow.gpstracker.ui.map.GpsMapController
 import com.startinsnow.gpstracker.ui.map.GpsMapView
 import java.text.SimpleDateFormat
@@ -95,7 +112,7 @@ fun HomeScreen(
     onOpenRecap: () -> Unit = {},
     viewModel: HomeViewModel = viewModel()
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val state by viewModel.recordingState.collectAsStateWithLifecycle()
     val tracksOrNull by viewModel.recentTracks.collectAsStateWithLifecycle()
     val tracksLoaded = tracksOrNull != null
@@ -107,7 +124,6 @@ fun HomeScreen(
     val homeLocation by viewModel.homeLocation.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
-    // 首頁地圖：有權限就自動定位；第一次開啟時主動要一次權限，之後被拒絕則由地圖上的按鈕再要。
     var hasLocationPermission by remember { mutableStateOf(locationPermissionGranted(context)) }
     var askedLocationPermission by rememberSaveable { mutableStateOf(false) }
     val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -127,11 +143,10 @@ fun HomeScreen(
         }
     }
 
-    // 回到前景（含從設定頁授權 Health Connect 回來）就重新讀取今日步數與目前位置。
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
                 val granted = locationPermissionGranted(context)
                 hasLocationPermission = granted
                 if (granted) viewModel.refreshHomeLocation()
@@ -142,6 +157,7 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
     val isActive = state.status == TrackStatus.RECORDING || state.status == TrackStatus.PAUSED
     val dateFormat = remember { SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()) }
 
@@ -149,7 +165,13 @@ fun HomeScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("GPS Tracker", style = MaterialTheme.typography.titleLarge) },
+                title = {
+                    Text(
+                        "GPS Tracker",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         }
@@ -157,22 +179,61 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 1. 核心儀表卡：第一眼掌握定位／記錄狀態
+            item { StatusHero(state = state, isActive = isActive) }
+
+            // 2. 首屏主行動區：「開始記錄」與「回顧統計」觸手可及
             item {
-                CurrentLocationCard(
-                    state = homeLocation,
-                    hasPermission = hasLocationPermission,
-                    baseMapType = settings.baseMapType,
-                    onRequestPermission = {
-                        locationPermissionLauncher.launch(
-                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onStartRecording,
+                        modifier = Modifier.weight(1.45f).height(54.dp),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Icon(
+                            if (isActive) Icons.Filled.PlayArrow else Icons.Filled.MyLocation,
+                            contentDescription = null
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (isActive) stringResource(R.string.home_001) else stringResource(R.string.home_002),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                )
+                    FilledTonalButton(
+                        onClick = onOpenRecap,
+                        modifier = Modifier.weight(1f).height(54.dp),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.home_recap),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
-            item { StatusHero(state = state, isActive = isActive) }
+            // 3. 重要異常或待處理提示（接續紀錄／網站已刪／錯誤訊息）
+            pendingRecovery?.let { candidate ->
+                item {
+                    RecoveryCard(
+                        candidate = candidate,
+                        onResume = { onResumeRecording(candidate.trackId) },
+                        onAbandon = { viewModel.abandonPendingRecovery() }
+                    )
+                }
+            }
 
             if (deletedOnWeb.isNotEmpty()) {
                 item {
@@ -185,48 +246,6 @@ fun HomeScreen(
             }
 
             item {
-                TodayStepsCard(
-                    state = todaySteps,
-                    onRefresh = { viewModel.refreshTodaySteps(forceDiscover = true) },
-                    syncMessage = stepsSyncMessage,
-                    onSyncToWeb = { viewModel.syncStepsToWeb() }
-                )
-            }
-
-            item {
-                Button(
-                    onClick = onStartRecording,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Icon(if (isActive) Icons.Filled.PlayArrow else Icons.Filled.MyLocation, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (isActive) stringResource(R.string.home_001) else stringResource(R.string.home_002),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-            }
-
-            item {
-                androidx.compose.material3.OutlinedButton(
-                    onClick = onOpenRecap,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) { Text(stringResource(R.string.home_recap)) }
-            }
-
-            pendingRecovery?.let { candidate ->
-                item {
-                    RecoveryCard(
-                        candidate = candidate,
-                        onResume = { onResumeRecording(candidate.trackId) },
-                        onAbandon = { viewModel.abandonPendingRecovery() }
-                    )
-                }
-            }
-
-            item {
-                // 提示訊息用展開／收合動畫進出，避免突然出現或消失造成版面跳動。
                 val message = state.message
                 var lastMessage by remember { mutableStateOf("") }
                 LaunchedEffect(message) { if (message != null) lastMessage = message }
@@ -244,20 +263,56 @@ fun HomeScreen(
                 }
             }
 
+            // 4. 目前位置地圖預覽（預設不攔截外層捲動，並提供重定位與權限設定出口）
+            item {
+                CurrentLocationCard(
+                    state = homeLocation,
+                    hasPermission = hasLocationPermission,
+                    baseMapType = settings.baseMapType,
+                    onRequestPermission = {
+                        locationPermissionLauncher.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        )
+                    },
+                    onOpenSettings = { openAppSettings(context) },
+                    onRecenter = { viewModel.refreshHomeLocation() }
+                )
+            }
+
+            // 5. 今日步數（明細預設收合）
+            item {
+                TodayStepsCard(
+                    state = todaySteps,
+                    onRefresh = { viewModel.refreshTodaySteps(forceDiscover = true) },
+                    syncMessage = stepsSyncMessage,
+                    onSyncToWeb = { viewModel.syncStepsToWeb() }
+                )
+            }
+
+            // 6. 最近紀錄
             item {
                 SectionHeader(
-                    title = context.getString(R.string.home_003),
-                    actionText = if (tracks.isNotEmpty()) context.getString(R.string.home_004) else null,
+                    title = stringResource(R.string.home_003),
+                    actionText = if (tracks.isNotEmpty()) stringResource(R.string.home_004) else null,
                     onAction = onOpenHistory
                 )
             }
 
-            if (tracksLoaded && tracks.isEmpty()) {
+            if (!tracksLoaded) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                    }
+                }
+            } else if (tracks.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.Filled.Map,
-                        title = context.getString(R.string.home_005),
-                        subtitle = context.getString(R.string.home_006)
+                        title = stringResource(R.string.home_005),
+                        subtitle = stringResource(R.string.home_006)
                     )
                 }
             } else {
@@ -269,26 +324,31 @@ fun HomeScreen(
     }
 }
 
-/** 首頁最上方的「目前位置」地圖：定位後把鏡頭拉近，並在位置放一個大頭針。 */
+/** 首頁「目前位置」預覽地圖：不攔截外層捲動，並支援重新定位與權限設定出口。 */
 @Composable
 private fun CurrentLocationCard(
     state: HomeLocationState,
     hasPermission: Boolean,
     baseMapType: BaseMapType,
-    onRequestPermission: () -> Unit
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onRecenter: () -> Unit
 ) {
     var mapController by remember { mutableStateOf<GpsMapController?>(null) }
     val location = state as? HomeLocationState.Available
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(220.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
             androidx.compose.runtime.key(baseMapType) {
                 GpsMapView(
                     modifier = Modifier.fillMaxSize(),
-                    baseMapType = baseMapType
+                    baseMapType = baseMapType,
+                    interactive = false
                 ) { controller -> mapController = controller }
             }
 
@@ -314,6 +374,26 @@ private fun CurrentLocationCard(
                 )
             }
 
+            if (hasPermission) {
+                FilledTonalIconButton(
+                    onClick = {
+                        if (location != null) {
+                            mapController?.showCurrentLocation(location.latitude, location.longitude)
+                        }
+                        onRecenter()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(48.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.action_recenter)
+                    )
+                }
+            }
+
             LaunchedEffect(location, mapController) {
                 if (location != null) {
                     mapController?.showCurrentLocation(location.latitude, location.longitude)
@@ -335,24 +415,42 @@ private fun CurrentLocationCard(
                         stringResource(R.string.home_location_permission),
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Button(onClick = onRequestPermission) {
-                        Text(stringResource(R.string.home_location_allow))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onRequestPermission) {
+                            Text(stringResource(R.string.home_location_allow))
+                        }
+                        OutlinedButton(onClick = onOpenSettings) {
+                            Text(stringResource(R.string.action_open_settings))
+                        }
                     }
                 }
             } else if (location == null) {
-                Text(
-                    stringResource(
-                        if (state is HomeLocationState.Unavailable) R.string.home_location_unavailable
-                        else R.string.home_location_locating
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(12.dp)
                         .clip(MaterialTheme.shapes.small)
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        stringResource(
+                            if (state is HomeLocationState.Unavailable) R.string.home_location_unavailable
+                            else R.string.home_location_locating
+                        ),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (state is HomeLocationState.Unavailable) {
+                        TextButton(
+                            onClick = onRecenter,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text(stringResource(R.string.action_retry), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
             }
         }
     }
@@ -360,10 +458,15 @@ private fun CurrentLocationCard(
 
 @Composable
 private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val fg = MaterialTheme.colorScheme.onPrimary
-    val fgMuted = fg.copy(alpha = 0.85f)
-    // 數值以動畫過渡，記錄中距離／速度跳動時更平順。
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val startColor = if (isDark) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary
+    val endColor = if (isDark) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondary
+    val fg = if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary
+    val fgMuted = fg.copy(alpha = 0.82f)
+    val gradient = remember(startColor, endColor) {
+        Brush.linearGradient(listOf(startColor, endColor))
+    }
+
     val animatedKm by animateFloatAsState(
         targetValue = (state.distanceMeters / 1000.0).toFloat(),
         animationSpec = tween(600, easing = FastOutSlowInEasing),
@@ -374,16 +477,13 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
         animationSpec = tween(400, easing = FastOutSlowInEasing),
         label = "homeSpeedKmh"
     )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.extraLarge)
             .animateContentSize()
-            .background(
-                Brush.linearGradient(
-                    listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
-                )
-            )
+            .background(gradient)
             .padding(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -392,20 +492,32 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(if (state.hasFix) Color.White else Color.White.copy(alpha = 0.5f))
+                            .background(if (state.hasFix) fg else fg.copy(alpha = 0.42f))
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(state.accuracyLabel, style = MaterialTheme.typography.labelLarge, color = fg)
+                    Text(
+                        state.accuracyLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    "${state.movementMode.emoji} ${state.movementMode.name}",
+                    "${state.movementMode.emoji} ${stringResource(modeLabelRes(state.movementMode))}",
                     style = MaterialTheme.typography.labelLarge,
-                    color = fg
+                    color = fg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -415,7 +527,8 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
                         "%.2f".format(animatedKm),
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
-                        color = fg
+                        color = fg,
+                        maxLines = 1
                     )
                     Text(
                         stringResource(R.string.home_007) + if (state.isAutoPaused) stringResource(R.string.home_008) else stringResource(R.string.home_009),
@@ -425,11 +538,11 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HeroStat(formatDuration(state.durationMs), context.getString(R.string.home_010), fg)
-                    HeroStat("%.1f".format(animatedSpeed), "km/h", fg)
-                    HeroStat(state.stepCount.toString(), context.getString(R.string.settings_019), fg)
+                    HeroStat(formatDuration(state.durationMs), stringResource(R.string.home_010), fg, Modifier.weight(1f))
+                    HeroStat("%.1f".format(animatedSpeed), "km/h", fg, Modifier.weight(1f))
+                    HeroStat("%,d".format(state.stepCount), stringResource(R.string.settings_019), fg, Modifier.weight(1f))
                 }
             } else {
                 Column {
@@ -442,11 +555,21 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HeroStat(state.pointCount.toString(), context.getString(R.string.home_013), fg)
-                    HeroStat(if (state.hasFix) context.getString(R.string.home_014) else context.getString(R.string.home_015), context.getString(R.string.home_016), fg)
-                    HeroStat(if (state.isStepSensorAvailable) context.getString(R.string.home_017) else context.getString(R.string.home_018), context.getString(R.string.home_019), fg)
+                    HeroStat(state.pointCount.toString(), stringResource(R.string.home_013), fg, Modifier.weight(1f))
+                    HeroStat(
+                        if (state.hasFix) stringResource(R.string.home_014) else stringResource(R.string.home_015),
+                        stringResource(R.string.home_016),
+                        fg,
+                        Modifier.weight(1f)
+                    )
+                    HeroStat(
+                        if (state.isStepSensorAvailable) stringResource(R.string.home_017) else stringResource(R.string.home_018),
+                        stringResource(R.string.home_019),
+                        fg,
+                        Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -454,13 +577,22 @@ private fun StatusHero(state: RecordingUiState, isActive: Boolean) {
 }
 
 @Composable
-private fun HeroStat(value: String, label: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color)
+private fun HeroStat(value: String, label: String, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = color.copy(alpha = 0.8f)
+            color = color.copy(alpha = 0.8f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -475,6 +607,7 @@ private fun RecoveryCard(
         SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date(candidate.startTimeMs))
     }
     Card(
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -503,7 +636,9 @@ private fun RecentTrackRow(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -513,21 +648,26 @@ private fun RecentTrackRow(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center
             ) {
                 Text(track.dominantMode.emoji, fontSize = 22.sp)
             }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    dateFormat.format(Date(track.startTimeMs)),
+                    "${dateFormat.format(Date(track.startTimeMs))} ・ ${stringResource(modeLabelRes(track.dominantMode))}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     "%.2f km ・ %s".format(track.distanceMeters / 1000.0, formatDurationShort(track.durationMs)),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Icon(

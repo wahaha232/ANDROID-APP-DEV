@@ -1,11 +1,7 @@
 package com.startinsnow.gpstracker.ui.flythrough
 
-import com.startinsnow.gpstracker.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import android.app.Activity
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -16,19 +12,26 @@ import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.util.Base64
 import android.webkit.WebView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -43,14 +46,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -58,37 +63,44 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.startinsnow.gpstracker.GpsTrackerApplication
+import com.startinsnow.gpstracker.R
+import com.startinsnow.gpstracker.core.metro.MetroGapEstimator
+import com.startinsnow.gpstracker.core.metro.RoutePt
+import com.startinsnow.gpstracker.data.metro.MetroNetworkProvider
 import com.startinsnow.gpstracker.export.BaseMapType
+import com.startinsnow.gpstracker.export.PhotoThumbnails
 import com.startinsnow.gpstracker.export.TerrainProviderConfig
 import com.startinsnow.gpstracker.service.FlyoverRecorderState
 import com.startinsnow.gpstracker.service.FlyoverRecordingService
 import com.startinsnow.gpstracker.ui.detail.TrackDetailViewModel
 import com.startinsnow.gpstracker.ui.share.ShareUtils
-import org.json.JSONArray
-import com.startinsnow.gpstracker.core.metro.MetroGapEstimator
-import com.startinsnow.gpstracker.core.metro.RoutePt
-import com.startinsnow.gpstracker.data.metro.MetroNetworkProvider
-import com.startinsnow.gpstracker.export.PhotoThumbnails
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 private val SPEED_OPTIONS = listOf(1.0, 2.0, 4.0, 8.0, 16.0)
 
-// 一鍵分享快速路徑的目標 App（實際安裝與否會再檢查，未安裝則退回系統分享面板）。
 private val INSTAGRAM_PACKAGES = listOf("com.instagram.android")
 private val TIKTOK_PACKAGES = listOf(
     "com.zhiliaoapp.musically",
@@ -96,12 +108,6 @@ private val TIKTOK_PACKAGES = listOf(
     "com.zhiliaoapp.musically.go"
 )
 
-/**
- * 3D 飛越：WebView 內用 MapLibre GL JS（開源 BSD-3）的 globe 投影，
- * 圖磚與地形使用 0 元、免金鑰的來源（Esri 衛星 + AWS Terrarium DEM）。
- * 相機沿 GPS 軌跡飛行，可錄成 MP4 並透過系統分享面板分享到社群。
- */
-/** 飛越畫面照片泡泡用的縮圖：顯示尺寸最大約 120dp，所以 240px 就夠清楚，又不會讓傳進 WebView 的字串太大。 */
 private const val BUBBLE_EDGE_PX = 240
 private const val BUBBLE_QUALITY = 75
 
@@ -124,6 +130,10 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
     var mapReady by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf(4.0) }
+    var showStopRecConfirm by remember { mutableStateOf(false) }
+
+    val trustedCount = remember(points) { points.count { it.reliability == "TRUSTED" } }
+    val hasEnoughPoints = trustedCount >= 2
 
     val bridge: FlythroughBridge = remember {
         FlythroughBridge(onReady = { mapReady = true })
@@ -133,14 +143,17 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
     val finishedCount by bridge.finishedCount.collectAsStateWithLifecycle()
     val hudValues by bridge.hud.collectAsStateWithLifecycle()
     var showShareMenu by remember { mutableStateOf(false) }
-    // 預設維持衛星 + 3D 地形；可切換成不載入地形的向量簡易地圖。
     var baseMapType by remember { mutableStateOf(BaseMapType.SATELLITE) }
+
+    // 錄影中攔截系統返回鍵，避免誤觸手勢直接中止錄影。
+    BackHandler(enabled = isRecording) {
+        showStopRecConfirm = true
+    }
 
     fun js(code: String) {
         webView?.evaluateJavascript(code, null)
     }
 
-    // 地圖就緒或切換底圖時：帶入對應的圖資來源與（衛星才有的）3D 地形。
     LaunchedEffect(mapReady, baseMapType) {
         if (!mapReady) return@LaunchedEffect
         if (baseMapType == BaseMapType.SIMPLE) {
@@ -159,15 +172,21 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
         }
     }
 
-    // 把 GPS 軌跡（GeoJSON）＋每點的 HUD 資料（速度/高度）餵進 WebView。
     LaunchedEffect(points, mapReady) {
         if (!mapReady) return@LaunchedEffect
         val trusted = MetroNetworkProvider.trustedSorted(points)
         if (trusted.size < 2) return@LaunchedEffect
-        // GPS 中斷（搭捷運）：把沿捷運路線估算的點插進去，飛越才會沿著路線走，而不是直線穿過去。
         val gaps = MetroNetworkProvider.estimateGaps(context, points)
         val route = MetroGapEstimator.insertEstimated(
-            trusted.map { RoutePt(it.latitude, it.longitude, it.timestampMs, (it.speedMps?.toDouble() ?: 0.0) * 3.6, it.altitudeMeters ?: 0.0) },
+            trusted.map {
+                RoutePt(
+                    it.latitude,
+                    it.longitude,
+                    it.timestampMs,
+                    (it.speedMps?.toDouble() ?: 0.0) * 3.6,
+                    it.altitudeMeters ?: 0.0
+                )
+            },
             gaps
         )
         val coordsArray = JSONArray()
@@ -184,10 +203,9 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
         js("setRoute(${JSONObject.quote(feature.toString())}, ${JSONObject.quote(hudArray.toString())})")
     }
 
-    // 起點／終點圖釘與照片泡泡：照片縮成小圖（data URL）帶進地圖；沒有座標的照片已由 ViewModel 依時間補上位置。
     LaunchedEffect(points, photos, mapReady) {
         if (!mapReady) return@LaunchedEffect
-        if (points.count { it.reliability == "TRUSTED" } < 2) return@LaunchedEffect
+        if (trustedCount < 2) return@LaunchedEffect
         val photoArray = withContext(Dispatchers.IO) {
             JSONArray().also { arr ->
                 photos.filter { it.latitude != null && it.longitude != null }
@@ -206,7 +224,6 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
         js("setMarkers(${JSONObject.quote(photoArray.toString())})")
     }
 
-    // 分享快照。
     LaunchedEffect(snapshotUrl) {
         val url = snapshotUrl ?: return@LaunchedEffect
         bridge.snapshotDataUrl.value = null
@@ -217,15 +234,20 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()?.let { bitmap ->
                 val annotated = annotateHud(context, bitmap, hudValues)
-                ShareUtils.shareBitmap(context, annotated, "flyover_${System.currentTimeMillis()}.png", context.getString(R.string.flythrough_001))
+                ShareUtils.shareBitmap(
+                    context, annotated, "flyover_${System.currentTimeMillis()}.png", context.getString(R.string.flythrough_001)
+                )
             }
         }
     }
 
-    // 播放結束時自動停止錄影。
+    // 播放結束時同步重設 isPlaying = false，若在錄影中也一併停止。
     LaunchedEffect(finishedCount) {
-        if (finishedCount > 0 && isRecording) {
-            FlyoverRecordingService.stop(context)
+        if (finishedCount > 0) {
+            isPlaying = false
+            if (isRecording) {
+                FlyoverRecordingService.stop(context)
+            }
         }
     }
 
@@ -247,9 +269,20 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.flythrough_002), style = MaterialTheme.typography.titleLarge) },
+                title = {
+                    Column {
+                        Text(stringResource(R.string.flythrough_002), style = MaterialTheme.typography.titleLarge)
+                        track?.let { t ->
+                            Text(
+                                "${t.dominantMode.emoji} ${"%.2f".format(t.distanceMeters / 1000.0)} km",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (isRecording) showStopRecConfirm = true else onBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.detail_011))
                     }
                 },
@@ -278,49 +311,69 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
                 }
             )
 
-            // 播放中顯示影片進度。
-            if (isPlaying) {
-                track?.let { t ->
-                    Card(
-                        modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
-                        )
+            // 載入中提示遮罩
+            if (!mapReady) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(
-                                "${t.dominantMode.emoji} ${"%.2f".format(t.distanceMeters / 1000.0)} km",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                stringResource(R.string.flythrough_003),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        CircularProgressIndicator(color = Color.White)
+                        Text(
+                            stringResource(R.string.flythrough_loading),
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            } else if (track != null && !hasEnoughPoints) {
+                Card(
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(stringResource(R.string.flythrough_too_few_points), style = MaterialTheme.typography.bodyMedium)
+                        Button(onClick = onBack) { Text(stringResource(R.string.action_back)) }
                     }
                 }
             }
 
+            // 錄影指示加上半透明深色底板，確保在淺色簡易地圖上依然清晰。
             if (isRecording) {
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    color = Color.Black.copy(alpha = 0.72f),
+                    shape = CircleShape,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.FiberManualRecord,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("REC", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.FiberManualRecord,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("REC", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
 
             if (!isRecording) {
                 FlythroughControls(
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                    enabled = mapReady && hasEnoughPoints,
                     isPlaying = isPlaying,
                     speed = speed,
                     progress = progress,
@@ -356,7 +409,10 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
                         isPlaying = false
                         FlyoverRecordingService.stop(context)
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(16.dp)
                 ) {
                     Icon(Icons.Filled.Stop, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -364,6 +420,26 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showStopRecConfirm) {
+        AlertDialog(
+            onDismissRequest = { showStopRecConfirm = false },
+            title = { Text(stringResource(R.string.flythrough_stop_rec_confirm_title)) },
+            text = { Text(stringResource(R.string.flythrough_stop_rec_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showStopRecConfirm = false
+                        FlyoverRecordingService.stop(context)
+                        onBack()
+                    }
+                ) { Text(stringResource(R.string.flythrough_leave), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopRecConfirm = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
+        )
     }
 
     if (showShareMenu && lastFile != null) {
@@ -402,8 +478,6 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
         )
     }
 
-    // 離開畫面時釋放 WebView，避免資源洩漏；錄影中離開（按返回）也要一併停止錄影，
-    // 否則錄影服務會繼續錄整個 App 的畫面，而且使用者找不到停止入口。
     DisposableEffect(Unit) {
         onDispose {
             if (FlyoverRecorderState.isRecording.value) FlyoverRecordingService.stop(context)
@@ -420,6 +494,7 @@ fun FlythroughScreen(trackId: String, onBack: () -> Unit) {
 @Composable
 private fun FlythroughControls(
     modifier: Modifier,
+    enabled: Boolean,
     isPlaying: Boolean,
     speed: Double,
     progress: Float,
@@ -431,13 +506,14 @@ private fun FlythroughControls(
     onRecord: () -> Unit,
     baseMapType: BaseMapType,
     onBaseMapChange: (BaseMapType) -> Unit,
-    sharedFile: java.io.File?,
+    sharedFile: File?,
     onShareVideo: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val sliderDesc = stringResource(R.string.flythrough_009)
     Card(
         modifier = modifier.fillMaxWidth().padding(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -450,6 +526,7 @@ private fun FlythroughControls(
                     FilterChip(
                         selected = baseMapType == type,
                         onClick = { onBaseMapChange(type) },
+                        enabled = enabled,
                         label = {
                             Text(
                                 stringResource(
@@ -462,45 +539,70 @@ private fun FlythroughControls(
                 }
             }
             Slider(
-                value = progress,
+                value = progress.coerceIn(0f, 1f),
                 onValueChange = onSeek,
-                modifier = Modifier.semantics { contentDescription = context.getString(R.string.flythrough_009) }
+                enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = sliderDesc }
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onPlayPause) {
+            // 播放鍵與倍速獨立拆開，倍速列改為可橫向捲動的 LazyRow，小螢幕絕不裁切。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(onClick = onPlayPause, enabled = enabled) {
                     Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (isPlaying) stringResource(R.string.detail_039) else stringResource(R.string.detail_040))
+                    Text(if (isPlaying) stringResource(R.string.detail_039) else stringResource(R.string.detail_040), maxLines = 1)
                 }
-                IconButton(onClick = onRestart) {
+                IconButton(onClick = onRestart, enabled = enabled) {
                     Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.flythrough_010))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SPEED_OPTIONS.forEach { option ->
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(SPEED_OPTIONS) { option ->
                         FilterChip(
                             selected = speed == option,
                             onClick = { onSpeed(option) },
+                            enabled = enabled,
                             label = { Text("${option.toInt()}×") }
                         )
                     }
                 }
             }
+            val compactPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = onSnapshot, modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = onSnapshot,
+                    enabled = enabled,
+                    contentPadding = compactPadding,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.flythrough_011))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.flythrough_011), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Button(onClick = onRecord, modifier = Modifier.weight(1f)) {
+                Button(
+                    onClick = onRecord,
+                    enabled = enabled,
+                    contentPadding = compactPadding,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.flythrough_012))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.flythrough_012), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (sharedFile != null) {
-                    OutlinedButton(onClick = onShareVideo, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(
+                        onClick = onShareVideo,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.flythrough_013))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.flythrough_013), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -508,24 +610,43 @@ private fun FlythroughControls(
     }
 }
 
-/** 把 HUD（距離／速度／高度）疊加到地圖快照上，讓分享出去的圖片也有資訊。 */
+/** 把 HUD（距離／速度／高度）疊加到地圖快照上，依實際文字寬度動態撐開黑框避免溢字。 */
 private fun annotateHud(context: Context, source: Bitmap, hud: FlyoverHud): Bitmap {
     val result = source.copy(Bitmap.Config.ARGB_8888, true) ?: return source
     val scale = (source.width / 1080f).coerceAtLeast(0.5f)
     val canvas = Canvas(result)
     val pad = 18f * scale
-    val paintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC0A0F19.toInt() }
-    val rect = RectF(pad, pad, pad + 250f * scale, pad + 118f * scale)
-    canvas.drawRoundRect(rect, 22f * scale, 22f * scale, paintBg)
-    val paintText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val innerPadX = 22f * scale
+
+    val distText = "%.2f km".format(hud.distanceKm)
+    val speedText = context.getString(R.string.flythrough_014).format(hud.speedKmh)
+    val altText = context.getString(R.string.flythrough_015).format(hud.altitudeM)
+
+    val paintTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         typeface = Typeface.DEFAULT_BOLD
+        textSize = 42f * scale
     }
-    paintText.textSize = 42f * scale
-    canvas.drawText("%.2f km".format(hud.distanceKm), pad + 20f * scale, pad + 50f * scale, paintText)
-    paintText.typeface = Typeface.DEFAULT
-    paintText.textSize = 26f * scale
-    canvas.drawText(context.getString(R.string.flythrough_014).format(hud.speedKmh), pad + 20f * scale, pad + 84f * scale, paintText)
-    canvas.drawText(context.getString(R.string.flythrough_015).format(hud.altitudeM), pad + 20f * scale, pad + 114f * scale, paintText)
+    val paintSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFE2E8F0.toInt()
+        typeface = Typeface.DEFAULT
+        textSize = 26f * scale
+    }
+
+    val maxTextW = maxOf(
+        paintTitle.measureText(distText),
+        paintSub.measureText(speedText),
+        paintSub.measureText(altText)
+    )
+    val boxW = (maxTextW + innerPadX * 2).coerceAtLeast(240f * scale)
+    val boxH = 132f * scale
+
+    val paintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC0A0F19.toInt() }
+    val rect = RectF(pad, pad, pad + boxW, pad + boxH)
+    canvas.drawRoundRect(rect, 22f * scale, 22f * scale, paintBg)
+
+    canvas.drawText(distText, pad + innerPadX, pad + 52f * scale, paintTitle)
+    canvas.drawText(speedText, pad + innerPadX, pad + 88f * scale, paintSub)
+    canvas.drawText(altText, pad + innerPadX, pad + 118f * scale, paintSub)
     return result
 }

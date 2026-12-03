@@ -1,7 +1,11 @@
 package com.startinsnow.gpstracker.ui.components
 
-import com.startinsnow.gpstracker.R
-import androidx.compose.ui.res.stringResource
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,10 +29,39 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.startinsnow.gpstracker.R
+import com.startinsnow.gpstracker.core.model.MovementMode
+
+/** 將移動模式對應至在地化繁體中文名稱，供全 App 各畫面共用。 */
+@StringRes
+fun modeLabelRes(mode: MovementMode): Int = when (mode) {
+    MovementMode.WALKING -> R.string.mode_walking
+    MovementMode.RUNNING -> R.string.mode_running
+    MovementMode.BICYCLE -> R.string.mode_bicycle
+    MovementMode.MOTORCYCLE -> R.string.mode_motorcycle
+    MovementMode.CAR -> R.string.mode_car
+    MovementMode.PUBLIC_TRANSPORT -> R.string.mode_public_transport
+    MovementMode.AIRPLANE -> R.string.mode_airplane
+    MovementMode.STATIONARY -> R.string.mode_stationary
+    MovementMode.UNKNOWN -> R.string.mode_other
+}
+
+/** 開啟系統的本 App 權限設定頁。 */
+fun openAppSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null)
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
 
 /** 單一數據卡：圖示 + 大數值 + 單位 + 說明，供各畫面的統計格線共用。 */
 @Composable
@@ -42,26 +75,31 @@ fun MetricCard(
 ) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.15f)),
+                    .background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     value,
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (unit != null) {
                     Spacer(Modifier.width(3.dp))
@@ -69,6 +107,8 @@ fun MetricCard(
                         unit,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(bottom = 3.dp)
                     )
                 }
@@ -76,7 +116,9 @@ fun MetricCard(
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -95,32 +137,58 @@ fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         if (actionText != null && onAction != null) {
             TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text(actionText)
+                Text(actionText, maxLines = 1)
             }
         }
     }
 }
 
-/** 狀態膠囊（GPS 品質、移動模式、上傳狀態…）。 */
+/**
+ * 狀態膠囊（GPS 品質、移動模式、上傳狀態…）。
+ * 在淺色主題下若傳入高明度色票（例如亮黃、亮綠），文字自動混合 onSurface 維持 WCAG 可讀對比。
+ */
 @Composable
 fun StatusChip(
     text: String,
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val textColor = if (isLightSurface && color.luminance() > 0.30f) {
+        lerp(color, MaterialTheme.colorScheme.onSurface, 0.48f)
+    } else {
+        color
+    }
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.14f))
+            .background(color.copy(alpha = if (isLightSurface) 0.16f else 0.20f))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -138,7 +206,7 @@ fun InfoBanner(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(color.copy(alpha = 0.12f))
+            .background(color.copy(alpha = 0.13f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -153,7 +221,7 @@ fun InfoBanner(
             modifier = Modifier.weight(1f)
         )
         if (onDismiss != null) {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_001)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_001)) }
         }
     }
 }
@@ -164,12 +232,14 @@ fun EmptyState(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 48.dp),
+            .padding(horizontal = 32.dp, vertical = 44.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -194,5 +264,10 @@ fun EmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        if (actionText != null && onAction != null) {
+            TextButton(onClick = onAction) {
+                Text(actionText)
+            }
+        }
     }
 }

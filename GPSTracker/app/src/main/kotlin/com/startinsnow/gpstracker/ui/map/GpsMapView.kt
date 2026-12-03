@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
@@ -15,8 +17,6 @@ import com.startinsnow.gpstracker.export.BaseMapType
 import com.startinsnow.gpstracker.export.TerrainProviderConfig
 import org.json.JSONArray
 import org.json.JSONObject
-import org.maplibre.android.annotations.Marker
-import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -26,6 +26,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 
@@ -33,7 +34,6 @@ import org.maplibre.android.style.sources.GeoJsonSource
 class GpsMapController {
     var map: MapLibreMap? = null
     var style: Style? = null
-    private var currentLocationMarker: Marker? = null
 
     fun setRoute(coordinates: List<Pair<Double, Double>>) {
         style?.getSourceAs<GeoJsonSource>(SOURCE_ROUTE)?.setGeoJson(lineStringGeoJson(coordinates))
@@ -51,7 +51,9 @@ class GpsMapController {
                     .put("properties", JSONObject().put("color", seg.color))
             )
         }
-        style?.getSourceAs<GeoJsonSource>(SOURCE_ROUTE)?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", features).toString())
+        style?.getSourceAs<GeoJsonSource>(SOURCE_ROUTE)?.setGeoJson(
+            JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+        )
     }
 
     fun setPoints(sourceId: String, points: List<Pair<Double, Double>>) {
@@ -70,7 +72,9 @@ class GpsMapController {
                     .put("properties", JSONObject().put("color", color))
             )
         }
-        style?.getSourceAs<GeoJsonSource>(SOURCE_GAP)?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", features).toString())
+        style?.getSourceAs<GeoJsonSource>(SOURCE_GAP)?.setGeoJson(
+            JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+        )
     }
 
     fun setPlaybackMarker(lat: Double, lon: Double) {
@@ -106,18 +110,13 @@ class GpsMapController {
         map?.easeCamera(CameraUpdateFactory.newLatLng(LatLng(lat, lon)), 300)
     }
 
-    /** 首頁「目前位置」：在地圖上放一個大頭針，並把鏡頭拉近到該位置。 */
+    /** 首頁「目前位置」：使用 GeoJsonSource 藍點白框標示位置並將鏡頭移近。 */
     fun showCurrentLocation(lat: Double, lon: Double) {
         val currentMap = map ?: return
-        val position = LatLng(lat, lon)
-        val marker = currentLocationMarker
-        if (marker == null) {
-            currentLocationMarker = currentMap.addMarker(MarkerOptions().position(position))
-        } else {
-            marker.position = position
-        }
+        style?.getSourceAs<GeoJsonSource>(SOURCE_CURRENT_LOCATION)
+            ?.setGeoJson(pointsGeoJson(listOf(lat to lon)))
         currentMap.animateCamera(
-            CameraUpdateFactory.newLatLngZoom(position, CURRENT_LOCATION_ZOOM),
+            CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), CURRENT_LOCATION_ZOOM),
             500
         )
     }
@@ -152,6 +151,7 @@ class GpsMapController {
         const val SOURCE_OUTAGE = "outage-source"
         const val SOURCE_GAP = "gap-source"
         const val SOURCE_PLAYBACK = "playback-source"
+        const val SOURCE_CURRENT_LOCATION = "current-location-source"
         private const val CURRENT_LOCATION_ZOOM = 16.0
 
         private fun lineStringGeoJson(coordinates: List<Pair<Double, Double>>): String {
@@ -172,7 +172,7 @@ class GpsMapController {
     }
 }
 
-/** 底圖載入完成後才加上的軌跡圖層；向量與圖片圖磚底圖共用同一份，避免漏掉任何一層。 */
+/** 底圖載入完成後才加上的軌跡圖層；向量與圖片圖磚底圖共用同一份，並加上描邊提高衛星／綠地底圖可讀性。 */
 private fun addTrackLayers(style: Style) {
     style.addSource(GeoJsonSource(GpsMapController.SOURCE_ROUTE))
     style.addSource(GeoJsonSource(GpsMapController.SOURCE_START))
@@ -181,7 +181,18 @@ private fun addTrackLayers(style: Style) {
     style.addSource(GeoJsonSource(GpsMapController.SOURCE_OUTAGE))
     style.addSource(GeoJsonSource(GpsMapController.SOURCE_GAP))
     style.addSource(GeoJsonSource(GpsMapController.SOURCE_PLAYBACK))
+    style.addSource(GeoJsonSource(GpsMapController.SOURCE_CURRENT_LOCATION))
 
+    // 路線深色描邊（casing）：確保在衛星、淺色與綠地底圖上都清晰。
+    style.addLayer(
+        LineLayer("route-casing-layer", GpsMapController.SOURCE_ROUTE).withProperties(
+            PropertyFactory.lineColor("#0B1220"),
+            PropertyFactory.lineWidth(7f),
+            PropertyFactory.lineOpacity(0.45f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+        )
+    )
     style.addLayer(
         LineLayer("route-layer", GpsMapController.SOURCE_ROUTE).withProperties(
             PropertyFactory.lineColor(
@@ -192,7 +203,9 @@ private fun addTrackLayers(style: Style) {
                     )
                 )
             ),
-            PropertyFactory.lineWidth(4f)
+            PropertyFactory.lineWidth(4.5f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
         )
     )
     // 估算的捷運路徑：深色描邊 + 路線色虛線，畫在實際路線之上。
@@ -220,31 +233,57 @@ private fun addTrackLayers(style: Style) {
     style.addLayer(
         CircleLayer("start-layer", GpsMapController.SOURCE_START).withProperties(
             PropertyFactory.circleColor("#00C853"),
-            PropertyFactory.circleRadius(7f)
+            PropertyFactory.circleRadius(7f),
+            PropertyFactory.circleStrokeWidth(2.2f),
+            PropertyFactory.circleStrokeColor("#FFFFFF")
         )
     )
     style.addLayer(
         CircleLayer("end-layer", GpsMapController.SOURCE_END).withProperties(
             PropertyFactory.circleColor("#E53935"),
-            PropertyFactory.circleRadius(7f)
+            PropertyFactory.circleRadius(7f),
+            PropertyFactory.circleStrokeWidth(2.2f),
+            PropertyFactory.circleStrokeColor("#FFFFFF")
         )
     )
     style.addLayer(
         CircleLayer("photo-layer", GpsMapController.SOURCE_PHOTO).withProperties(
             PropertyFactory.circleColor("#FFB300"),
-            PropertyFactory.circleRadius(5f)
+            PropertyFactory.circleRadius(5.5f),
+            PropertyFactory.circleStrokeWidth(1.8f),
+            PropertyFactory.circleStrokeColor("#FFFFFF")
         )
     )
     style.addLayer(
         CircleLayer("outage-layer", GpsMapController.SOURCE_OUTAGE).withProperties(
             PropertyFactory.circleColor("#9E9E9E"),
-            PropertyFactory.circleRadius(5f)
+            PropertyFactory.circleRadius(5f),
+            PropertyFactory.circleStrokeWidth(1.5f),
+            PropertyFactory.circleStrokeColor("#FFFFFF")
         )
     )
     style.addLayer(
         CircleLayer("playback-layer", GpsMapController.SOURCE_PLAYBACK).withProperties(
-            PropertyFactory.circleColor("#1565C0"),
-            PropertyFactory.circleRadius(9f)
+            PropertyFactory.circleColor("#2563EB"),
+            PropertyFactory.circleRadius(9f),
+            PropertyFactory.circleStrokeWidth(2.8f),
+            PropertyFactory.circleStrokeColor("#FFFFFF")
+        )
+    )
+    // 目前位置光暈 + 實心藍點白框
+    style.addLayer(
+        CircleLayer("current-location-halo", GpsMapController.SOURCE_CURRENT_LOCATION).withProperties(
+            PropertyFactory.circleColor("#2563EB"),
+            PropertyFactory.circleOpacity(0.20f),
+            PropertyFactory.circleRadius(18f)
+        )
+    )
+    style.addLayer(
+        CircleLayer("current-location-dot", GpsMapController.SOURCE_CURRENT_LOCATION).withProperties(
+            PropertyFactory.circleColor("#2563EB"),
+            PropertyFactory.circleRadius(7.5f),
+            PropertyFactory.circleStrokeWidth(2.5f),
+            PropertyFactory.circleStrokeColor("#FFFFFF")
         )
     )
 }
@@ -254,11 +293,14 @@ fun GpsMapView(
     modifier: Modifier = Modifier,
     baseMapType: BaseMapType = BaseMapType.DEFAULT,
     terrain: TerrainProviderConfig? = null,
+    /** 設為 false（如首頁預覽卡）時不搶走外層垂直捲動手勢，避免滑動卡住。 */
+    interactive: Boolean = true,
     onMapReady: (GpsMapController) -> Unit = {}
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val controller = remember { GpsMapController() }
     val mapViewState = remember { androidx.compose.runtime.mutableStateOf<MapView?>(null) }
+    val latestOnMapReady by rememberUpdatedState(onMapReady)
 
     // MapView.onDestroy() 只能呼叫一次：ON_DESTROY 與 AndroidView.onRelease 兩條路徑都會走到，
     // 且 release 時若還沒 onPause/onStop 必須先補上，否則 native 資源會留下洩漏或狀態錯亂。
@@ -274,10 +316,20 @@ fun GpsMapView(
         val observer = LifecycleEventObserver { _, event ->
             val view = mapViewState.value ?: return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_START -> { stopped[0] = false; view.onStart() }
+                Lifecycle.Event.ON_START -> {
+                    if (stopped[0]) {
+                        stopped[0] = false
+                        view.onStart()
+                    }
+                }
                 Lifecycle.Event.ON_RESUME -> view.onResume()
                 Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> { stopped[0] = true; view.onStop() }
+                Lifecycle.Event.ON_STOP -> {
+                    if (!stopped[0]) {
+                        stopped[0] = true
+                        view.onStop()
+                    }
+                }
                 Lifecycle.Event.ON_DESTROY -> destroyOnce(view)
                 else -> Unit
             }
@@ -292,22 +344,38 @@ fun GpsMapView(
             MapView(context).also { view ->
                 mapViewState.value = view
                 view.onCreate(null)
-                view.setOnTouchListener { v, event ->
-                    when (event.actionMasked) {
-                        android.view.MotionEvent.ACTION_DOWN,
-                        android.view.MotionEvent.ACTION_POINTER_DOWN,
-                        android.view.MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
-                        android.view.MotionEvent.ACTION_UP,
-                        android.view.MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                // DisposableEffect 早於 factory 執行，初次建立時依目前生命週期補齊 onStart / onResume。
+                val currentState = lifecycleOwner.lifecycle.currentState
+                if (currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    stopped[0] = false
+                    view.onStart()
+                }
+                if (currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    view.onResume()
+                }
+                if (interactive) {
+                    view.setOnTouchListener { v, event ->
+                        when (event.actionMasked) {
+                            android.view.MotionEvent.ACTION_DOWN,
+                            android.view.MotionEvent.ACTION_POINTER_DOWN,
+                            android.view.MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                            android.view.MotionEvent.ACTION_UP,
+                            android.view.MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                        false
                     }
-                    false // 不消費事件，地圖照常處理手勢
                 }
                 view.getMapAsync { mapLibreMap ->
                     controller.map = mapLibreMap
+                    mapLibreMap.uiSettings.apply {
+                        isScrollGesturesEnabled = interactive
+                        isZoomGesturesEnabled = interactive
+                        isRotateGesturesEnabled = interactive
+                        isTiltGesturesEnabled = interactive
+                    }
                     // 圖磚來源最高 z=maxZoom（OSM 標準圖磚是 19）；超過的層級用最高層級放大顯示，不再去要不存在的圖磚。
                     mapLibreMap.setMaxZoomPreference(baseMapType.maxZoom + 1.0)
                     val styleBuilder = if (baseMapType.vectorStyleUrl != null) {
-                        // 簡易地圖：MapLibre 直接載入 OpenFreeMap 向量樣式，圖資來源標註由樣式／TileJSON 提供。
                         Style.Builder().fromUri(baseMapType.vectorStyleUrl)
                     } else {
                         Style.Builder().fromJson(
@@ -317,17 +385,14 @@ fun GpsMapView(
                         )
                     }
                     mapLibreMap.setStyle(styleBuilder) { style ->
-                        // 向量樣式載入後才加軌跡圖層；圖片圖磚底圖同樣走這裡，確保兩種底圖的圖層完全一致。
                         addTrackLayers(style)
                         controller.style = style
-                        onMapReady(controller)
+                        latestOnMapReady(controller)
                     }
                 }
             }
         },
         onRelease = { view ->
-            // Compose 釋放 AndroidView 時務必呼叫 MapView.onDestroy()，
-            // 否則 native 資源（GL context / tiles）會在每次進出畫面時累積洩漏。
             mapViewState.value = null
             runCatching {
                 if (!stopped[0]) {
@@ -337,7 +402,6 @@ fun GpsMapView(
                 }
                 destroyOnce(view)
             }
-            // 地圖與樣式已釋放，不要讓 controller 繼續持有（避免之後對已銷毀的地圖下指令）。
             controller.style = null
             controller.map = null
         }
