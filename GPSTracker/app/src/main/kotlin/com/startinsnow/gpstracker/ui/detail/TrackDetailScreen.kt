@@ -78,7 +78,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -808,8 +807,9 @@ private fun PhotoStripCard(photos: List<PhotoEntity>, onPhotoClick: (PhotoEntity
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(photos, key = { it.photoId }) { photo ->
-                    val thumb by produceState<Bitmap?>(initialValue = null, photo.filePath) {
-                        value = withContext(Dispatchers.IO) { decodeSampledBitmap(photo.filePath, 240) }
+                    var thumb by remember(photo.filePath) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(photo.filePath) {
+                        thumb = withContext(Dispatchers.IO) { decodeSampledBitmap(photo.filePath, 240) }
                     }
                     Box(
                         modifier = Modifier
@@ -843,8 +843,9 @@ private fun PhotoStripCard(photos: List<PhotoEntity>, onPhotoClick: (PhotoEntity
 
 @Composable
 private fun PhotoPreviewDialog(photo: PhotoEntity, onDismiss: () -> Unit) {
-    val fullBmp by produceState<Bitmap?>(initialValue = null, photo.filePath) {
-        value = withContext(Dispatchers.IO) { decodeSampledBitmap(photo.filePath, 1080) }
+    var fullBmp by remember(photo.filePath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(photo.filePath) {
+        fullBmp = withContext(Dispatchers.IO) { decodeSampledBitmap(photo.filePath, 1080) }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
