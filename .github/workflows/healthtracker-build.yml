@@ -11,6 +11,9 @@ on:
       - 'HealthTracker/**'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -48,14 +51,96 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # 固定 debug 簽章：優先讀 HT_DEBUG_KEYSTORE_BASE64，其次沿用 GPST_DEBUG_KEYSTORE_BASE64
+      - name: Prepare fixed debug signing key
+        id: signing
+        env:
+          HT_KS: ${{ secrets.HT_DEBUG_KEYSTORE_BASE64 }}
+          GPST_KS: ${{ secrets.GPST_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          KS_B64="${HT_KS:-$GPST_KS}"
+          if [ -n "$KS_B64" ]; then
+            mkdir -p "$HOME/.android"
+            echo "$KS_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "fixed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "fixed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No fixed debug keystore secret set: APK signed with ephemeral debug key."
+          fi
+
       - name: Unit tests
         run: gradle testDebugUnitTest --no-daemon --console=plain --stacktrace
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --console=plain
 
-      - name: Upload APK artifact
+      # 產出 arm64 精簡 APK 與 latest.json（< 50 MB，可直接上傳至 Supabase app-updates 做 App 內雲端更新）
+      - name: Prepare arm64 cloud update package
+        id: pkg
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re, subprocess, zipfile
+          sdk = os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME') or '/usr/local/lib/android/sdk'
+          bt = os.path.join(sdk, 'build-tools', '35.0.0')
+          src = 'app/build/outputs/apk/debug/app-debug.apk'
+          out = 'tools/update_out'
+          os.makedirs(out, exist_ok=True)
+          raw = os.path.join(out, 'raw.apk')
+          aligned = os.path.join(out, 'aligned.apk')
+          with zipfile.ZipFile(src) as zin, zipfile.ZipFile(raw, 'w', zipfile.ZIP_DEFLATED) as zout:
+              for it in zin.infolist():
+                  n = it.filename
+                  if n.startswith('lib/') and not n.startswith('lib/arm64-v8a/'):
+                      continue
+                  if n.startswith('META-INF/') and n.upper().endswith(('.SF', '.RSA', '.DSA', '.EC')):
+                      continue
+                  zi = zipfile.ZipInfo(n, it.date_time)
+                  zi.compress_type = zipfile.ZIP_STORED if it.compress_type == zipfile.ZIP_STORED else zipfile.ZIP_DEFLATED
+                  zout.writestr(zi, zin.read(n))
+          badging = subprocess.run([os.path.join(bt, 'aapt'), 'dump', 'badging', raw], capture_output=True, text=True, check=True).stdout
+          m = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
+          package, code, name = m.group(1), int(m.group(2)), m.group(3)
+          apk_name = f'healthtracker-{name}-arm64.apk'
+          final = os.path.join(out, apk_name)
+          subprocess.run([os.path.join(bt, 'zipalign'), '-p', '4', raw, aligned], check=True)
+          subprocess.run([os.path.join(bt, 'apksigner'), 'sign', '--ks', os.path.expanduser('~/.android/debug.keystore'),
+                          '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--ks-key-alias', 'androiddebugkey',
+                          '--out', final, aligned], check=True)
+          subprocess.run([os.path.join(bt, 'apksigner'), 'verify', final], check=True)
+          os.remove(raw); os.remove(aligned)
+          h = hashlib.sha256()
+          with open(final, 'rb') as f:
+              for chunk in iter(lambda: f.read(1 << 20), b''):
+                  h.update(chunk)
+          size = os.path.getsize(final)
+          info = dict(versionCode=code, versionName=name, apk=apk_name, sha256=h.hexdigest(), size=size, notes='S400 藍牙直讀、UI 翻新與穩定性修正', package=package)
+          with open(os.path.join(out, 'latest.json'), 'w', encoding='utf-8') as f:
+              json.dump(info, f, ensure_ascii=False, indent=2)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as gf:
+              gf.write(f'apk_name={apk_name}\nversion={name}\n')
+          print(f'Prepared {apk_name} ({size/1e6:.1f} MB) code={code}')
+          PY
+
+      - name: Upload full debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: healthtracker-debug-apk
           path: HealthTracker/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload cloud-update package (arm64 APK + latest.json)
+        uses: actions/upload-artifact@v4
+        with:
+          name: healthtracker-cloud-update
+          path: HealthTracker/tools/update_out/
+
+      - name: Publish latest APK to GitHub Release
+        if: steps.signing.outputs.fixed == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.pkg.outputs.version }}"
+          APK="tools/update_out/${{ steps.pkg.outputs.apk_name }}"
+          gh release delete healthtracker-latest --cleanup-tag --yes || true
+          gh release create healthtracker-latest "$APK" tools/update_out/latest.json --target "$GITHUB_SHA" \
+            --title "HealthTracker $VER（arm64 雲端更新包）" \
+            --notes "由雲端自動建置（commit ${GITHUB_SHA::7}）。內含 arm64 精簡 APK（< 50 MB，可直接上傳 Supabase app-updates）與 latest.json。"

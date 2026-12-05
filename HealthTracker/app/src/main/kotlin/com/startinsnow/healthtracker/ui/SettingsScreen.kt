@@ -168,7 +168,10 @@ fun SettingsScreen(repo: UserSettingsRepository, records: HealthRecordRepository
                 }
             }
         }
-        if (group == 1) AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { ImportSection(records, cloud) } }
+        if (group == 1) {
+            AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { S400BleSection(records, repo) } }
+            AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { ImportSection(records, cloud) } }
+        }
         if (group == 2) {
             AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { CloudSection(cloud) } }
             AppCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { UpdateSection(cloud, repo) } }
