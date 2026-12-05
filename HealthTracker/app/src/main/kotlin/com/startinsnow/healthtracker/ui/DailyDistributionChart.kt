@@ -86,7 +86,9 @@ fun DailyDistributionChart(
                 val x = left + w * h / 24f
                 drawLine(grid, Offset(x, top), Offset(x, top + bodyH), strokeWidth = 1.dp.toPx())
                 val m = measurer.measure("${h}h", label)
-                drawText(m, topLeft = Offset((x - m.size.width / 2f).coerceIn(left - 6.dp.toPx(), size.width - m.size.width), top + bodyH + 4.dp.toPx()))
+                val minX = left - 6.dp.toPx()
+                val maxX = maxOf(minX, size.width - m.size.width)
+                drawText(m, topLeft = Offset((x - m.size.width / 2f).coerceIn(minX, maxX), top + bodyH + 4.dp.toPx()))
             }
             for (row in 0 until rows) {
                 val y = top + (rows - 1 - row) * rh + rh / 2

@@ -3,6 +3,7 @@ package com.startinsnow.healthtracker.cloud
 import com.startinsnow.healthtracker.data.db.HealthRecord
 import com.startinsnow.healthtracker.data.db.RecordSource
 import com.startinsnow.healthtracker.data.db.SyncState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -53,17 +54,19 @@ class SyncEngine(
     /** 把下載的照片存成本機檔，回傳路徑（失敗回傳 null）。 */
     private val savePhoto: (id: String, bytes: ByteArray) -> String? = { _, _ -> null },
     private val photoExists: (path: String?) -> Boolean = { it != null },
+    private val deleteLocalPhoto: (String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Mutex()
+    private val authLock = Mutex()
 
-    suspend fun signIn(email: String, password: String) {
+    suspend fun signIn(email: String, password: String) = lock.withLock {
         sessions.save(api.signIn(email.trim(), password))
         sessions.setCursor(null) // 換帳號／重新登入就從頭拉，合併規則是冪等的
     }
 
     /** 登出只清除憑證與同步進度，本機資料與照片保留。 */
-    suspend fun signOut() {
+    suspend fun signOut() = lock.withLock {
         sessions.save(null)
         sessions.setCursor(null)
     }
@@ -80,6 +83,8 @@ class SyncEngine(
             val r = withAuth { session -> doSync(session) }
             if (r.error == null) sessions.setLastSyncAt(clock())
             r
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: CloudException) {
             SyncResult(error = e.message, retryable = isRetryable(e))
         } catch (e: Exception) {
@@ -103,14 +108,21 @@ class SyncEngine(
         }
     }
 
-    private suspend fun refresh(old: Session): Session = try {
-        api.refresh(old.refreshToken).also { sessions.save(it) }
-    } catch (e: CloudException) {
-        if (e.kind == CloudErrorKind.AUTH_FAILED) {
-            sessions.save(null)
-            throw CloudException(CloudErrorKind.NOT_SIGNED_IN, "登入已失效，請重新登入")
+    private suspend fun refresh(old: Session): Session = authLock.withLock {
+        // 若另一個協程剛完成續期，直接沿用新 token，避免重複使用單次 refresh_token 被登出。
+        val latest = sessions.load()
+        if (latest != null && latest.refreshToken != old.refreshToken && latest.expiresAtMillis - EXPIRY_MARGIN_MS > clock()) {
+            return@withLock latest
         }
-        throw e
+        try {
+            api.refresh(old.refreshToken).also { sessions.save(it) }
+        } catch (e: CloudException) {
+            if (e.kind == CloudErrorKind.AUTH_FAILED) {
+                sessions.save(null)
+                throw CloudException(CloudErrorKind.NOT_SIGNED_IN, "登入已失效，請重新登入")
+            }
+            throw e
+        }
     }
 
     private suspend fun doSync(session: Session): SyncResult {
@@ -131,7 +143,13 @@ class SyncEngine(
             when {
                 local == null -> { toSave = incoming; current = incoming; applied++ }
                 incoming.updatedAt > local.updatedAt -> {
-                    toSave = incoming.copy(photoPath = local.photoPath); current = toSave; applied++
+                    val photoPath = if (incoming.deletedAt != null) {
+                        local.photoPath?.let { deleteLocalPhoto(it) }
+                        null
+                    } else {
+                        local.photoPath
+                    }
+                    toSave = incoming.copy(photoPath = photoPath); current = toSave; applied++
                 }
                 incoming.updatedAt == local.updatedAt && local.syncState != SyncState.SYNCED -> {
                     store.markSynced(local.id, local.updatedAt) // 雲端已有一模一樣的版本（例如上次推送後沒來得及標記）

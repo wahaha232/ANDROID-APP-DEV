@@ -173,9 +173,11 @@ class HealthRecordRepository(private val dao: HealthRecordDao, private val db: R
         }
     }
 
-    /** 軟刪除並一併刪掉原始照片檔（同步端只需要知道刪除事件，不需要照片）。 */
+    /** 軟刪除並一併刪掉原始照片檔（同步端只需要知道刪除事件，不需要照片）。updatedAt 必須嚴格遞增，避免 LWW 同步忽略刪除。 */
     suspend fun delete(id: String, now: Long = System.currentTimeMillis()) {
-        dao.get(id)?.photoPath?.let { PhotoStore.delete(it) }
-        dao.softDelete(id, now)
+        val existing = dao.get(id)
+        existing?.photoPath?.let { PhotoStore.delete(it) }
+        val updatedAt = maxOf(now, (existing?.updatedAt ?: 0L) + 1)
+        dao.softDelete(id, deletedAt = now, updatedAt = updatedAt)
     }
 }

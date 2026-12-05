@@ -46,7 +46,12 @@ data class UserSettings(
     }
 }
 
-private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "user_settings")
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(
+    name = "user_settings",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {
+        androidx.datastore.preferences.core.emptyPreferences()
+    },
+)
 
 class UserSettingsRepository(private val context: Context) {
     private object Keys {

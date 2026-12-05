@@ -64,6 +64,7 @@ fun HealthRecord.toRemote(userId: String, photoObject: String? = null) = RemoteR
 
 /** 未知的類型或來源（例如日後網站新增的種類）回傳 null，由呼叫端略過，不讓整批同步失敗。 */
 fun RemoteRecord.toLocal(): HealthRecord? {
+    if (!value.isFinite() || (value2 != null && !value2.isFinite())) return null
     val t = RecordType.entries.firstOrNull { it.name == type } ?: return null
     val s = RecordSource.entries.firstOrNull { it.name == source } ?: RecordSource.IMPORT
     return HealthRecord(

@@ -150,12 +150,17 @@ fun CloudSection(cloud: CloudSync) {
                     busy = true
                     message = null
                     scope.launch {
-                        val r = engine.sync()
-                        message = if (r.error != null) r.error else "同步完成：下載 ${r.pulled} 筆、上傳 ${r.pushed} 筆"
-                        lastSync = cloud.sessions.lastSyncAt()
-                        lastResult = cloud.sessions.lastResult()
-                        session = engine.currentSession() // 登入失效時憑證會被清掉，畫面回到登入表單
-                        busy = false
+                        try {
+                            val r = engine.sync()
+                            message = if (r.error != null) r.error else "同步完成：下載 ${r.pulled} 筆、上傳 ${r.pushed} 筆"
+                            lastSync = cloud.sessions.lastSyncAt()
+                            lastResult = cloud.sessions.lastResult()
+                            session = engine.currentSession() // 登入失效時憑證會被清掉，畫面回到登入表單
+                        } catch (e: Exception) {
+                            message = "同步失敗：${e.message}"
+                        } finally {
+                            busy = false
+                        }
                     }
                 }) { Text(if (busy) "同步中…" else "立即同步") }
                 OutlinedButton(enabled = !busy, onClick = {
@@ -175,6 +180,9 @@ fun CloudSection(cloud: CloudSync) {
                 TextButton(onClick = { cloud.clearConfig(); message = "已移除 App 內雲端設定" }) { Text("移除 App 內雲端設定") }
             }
         }
-        message?.let { Text(it, color = if (it.startsWith("同步完成") || it == "登入成功" || it.startsWith("已登出")) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error) }
+        message?.let {
+            val ok = it.startsWith("同步完成") || it.startsWith("登入成功") || it.startsWith("已登出") || it.startsWith("已儲存") || it.startsWith("已移除")
+            Text(it, color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+        }
     }
 }

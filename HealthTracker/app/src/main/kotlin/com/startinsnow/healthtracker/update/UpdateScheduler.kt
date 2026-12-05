@@ -25,6 +25,7 @@ import com.startinsnow.healthtracker.R
 import com.startinsnow.healthtracker.cloud.CloudErrorKind
 import com.startinsnow.healthtracker.cloud.CloudException
 import com.startinsnow.healthtracker.reminder.ReminderScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
@@ -161,6 +162,8 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
             }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: CloudException) {
             UpdateState.setLastCheck(applicationContext, e.message ?: "檢查失敗")
             if (e.kind == CloudErrorKind.NETWORK && runAttemptCount < 3) Result.retry() else Result.success()

@@ -28,8 +28,8 @@ interface HealthRecordDao {
     @Query("SELECT * FROM health_records WHERE id = :id")
     suspend fun get(id: String): HealthRecord?
 
-    @Query("UPDATE health_records SET deletedAt = :now, updatedAt = :now, syncState = :pending WHERE id = :id")
-    suspend fun softDelete(id: String, now: Long, pending: SyncState = SyncState.PENDING)
+    @Query("UPDATE health_records SET deletedAt = :deletedAt, updatedAt = :updatedAt, photoPath = NULL, syncState = :pending WHERE id = :id")
+    suspend fun softDelete(id: String, deletedAt: Long, updatedAt: Long = deletedAt, pending: SyncState = SyncState.PENDING)
 
     /** 同一次量測的近似重複判斷：同類型、數值幾乎相同、時間差在區間內（含已刪除的，避免刪掉的又被別的來源帶回）。 */
     @Query(

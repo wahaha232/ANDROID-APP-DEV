@@ -29,6 +29,14 @@ object PdfReport {
 
     fun write(data: ReportData, generatedAt: Long, zone: ZoneId, out: OutputStream) {
         val doc = PdfDocument()
+        try {
+            writeDocument(doc, data, generatedAt, zone, out)
+        } finally {
+            doc.close()
+        }
+    }
+
+    private fun writeDocument(doc: PdfDocument, data: ReportData, generatedAt: Long, zone: ZoneId, out: OutputStream) {
         var pageNo = 0
         var page: PdfDocument.Page? = null
         var c: Canvas? = null
@@ -130,7 +138,6 @@ object PdfReport {
         footer()
         page?.let { doc.finishPage(it) }
         doc.writeTo(out)
-        doc.close()
     }
 
     private fun drawChart(cv: Canvas, data: ReportData, zone: ZoneId, x0: Float, y0: Float, w: Float, h: Float) {

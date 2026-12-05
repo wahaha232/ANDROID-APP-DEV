@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -79,9 +80,18 @@ fun ReminderLockSection(repo: UserSettingsRepository) {
         if (s.reminderTimes.size < ReminderLogic.MAX_TIMES) {
             OutlinedButton(onClick = { showPicker = true }) { Text("新增提醒時間") }
         } else Text("最多 ${ReminderLogic.MAX_TIMES} 個提醒時間", style = MaterialTheme.typography.bodySmall)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = s.reminderSkipIfRecorded, onCheckedChange = { saveReminders(s.reminderEnabled, s.reminderTimes, it) })
-            Text("今天已記錄血糖就不提醒")
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = s.reminderSkipIfRecorded,
+                    role = androidx.compose.ui.semantics.Role.Checkbox,
+                    onValueChange = { saveReminders(s.reminderEnabled, s.reminderTimes, it) },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = s.reminderSkipIfRecorded, onCheckedChange = null)
+            Text("今天已記錄血糖就不提醒", modifier = Modifier.padding(start = 8.dp))
         }
 
         Text("App 鎖", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))

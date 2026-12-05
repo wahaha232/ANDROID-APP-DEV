@@ -103,7 +103,7 @@ fun UpdateSection(cloud: CloudSync, settings: UserSettingsRepository) {
         Text("更新來源：${baseUrl.orEmpty()}", style = MaterialTheme.typography.bodySmall)
         Text("雲端需要私人 bucket「app-updates」，內含 latest.json 與 APK；還沒上傳時會顯示「雲端還沒有放新版本」。", style = MaterialTheme.typography.bodySmall)
         OutlinedButton(enabled = !busy, onClick = {
-            busy = true; message = "檢查中…"; downloaded = false; progress = null
+            busy = true; message = "檢查中…"; progress = null
             scope.launch {
                 try {
                     if (engine?.currentSession() == null) {
@@ -111,9 +111,16 @@ fun UpdateSection(cloud: CloudSync, settings: UserSettingsRepository) {
                     } else {
                         val info = updater.fetchLatest()
                         latest = info
+                        val alreadyDownloaded = info != null &&
+                            info.versionCode == UpdateState.downloadedCode(context) &&
+                            AppUpdater.apkFile(context).isFile
+                        downloaded = alreadyDownloaded
                         message = when {
                             info == null -> "雲端還沒有放新版本"
-                            UpdateLogic.isNewer(info, BuildConfig.VERSION_CODE) -> "有新版本 ${info.versionName}（${info.versionCode}）" + info.notes.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+                            UpdateLogic.isNewer(info, BuildConfig.VERSION_CODE) ->
+                                (if (alreadyDownloaded) "新版本 ${info.versionName} 已下載，可直接安裝"
+                                else "有新版本 ${info.versionName}（${info.versionCode}）") +
+                                    info.notes.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
                             else -> "目前已是最新版（${BuildConfig.VERSION_NAME}）"
                         }
                     }
@@ -128,37 +135,41 @@ fun UpdateSection(cloud: CloudSync, settings: UserSettingsRepository) {
         }) { Text(if (busy && progress == null) "處理中…" else "檢查更新") }
 
         val info = latest
-        if (info != null && UpdateLogic.isNewer(info, BuildConfig.VERSION_CODE)) {
-            if (!downloaded) {
-                Button(enabled = !busy, onClick = {
-                    busy = true; progress = 0f; message = "下載中…"
-                    scope.launch {
-                        try {
-                            updater.download(info, AppUpdater.apkFile(context)) { done, total ->
-                                progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
-                            }
-                            downloaded = true
-                            message = "下載完成並通過檢查，可以安裝"
-                        } catch (e: CloudException) {
-                            message = e.message
-                        } catch (e: Exception) {
-                            message = "下載失敗：${e.message}"
-                        } finally {
-                            busy = false
-                            progress = null
+        val installLabel = (info?.versionName ?: pendingName)?.takeIf { it.isNotBlank() }?.let { "安裝新版本（$it）" } ?: "安裝新版本"
+        if (downloaded) {
+            Button(enabled = !busy, onClick = {
+                val apk = AppUpdater.apkFile(context)
+                if (!apk.isFile) {
+                    downloaded = false
+                    message = "找不到已下載的安裝檔，請重新下載"
+                } else if (!AppUpdater.canInstall(context)) {
+                    message = "請在接下來的畫面允許「安裝未知應用程式」，回來後再按一次「安裝新版本」"
+                    AppUpdater.openInstallPermissionSettings(context)
+                } else {
+                    AppUpdater.install(context, apk)
+                }
+            }) { Text(installLabel) }
+        } else if (info != null && UpdateLogic.isNewer(info, BuildConfig.VERSION_CODE)) {
+            Button(enabled = !busy, onClick = {
+                busy = true; progress = 0f; message = "下載中…"
+                scope.launch {
+                    try {
+                        updater.download(info, AppUpdater.apkFile(context)) { done, total ->
+                            progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
                         }
+                        UpdateState.setDownloaded(context, info.versionCode, info.versionName)
+                        downloaded = true
+                        message = "下載完成並通過檢查，可以安裝"
+                    } catch (e: CloudException) {
+                        message = e.message
+                    } catch (e: Exception) {
+                        message = "下載失敗：${e.message}"
+                    } finally {
+                        busy = false
+                        progress = null
                     }
-                }) { Text("下載新版本") }
-            } else {
-                Button(onClick = {
-                    if (!AppUpdater.canInstall(context)) {
-                        message = "請在接下來的畫面允許「安裝未知應用程式」，回來後再按一次「安裝新版本」"
-                        AppUpdater.openInstallPermissionSettings(context)
-                    } else {
-                        AppUpdater.install(context, AppUpdater.apkFile(context))
-                    }
-                }) { Text("安裝新版本") }
-            }
+                }
+            }) { Text("下載新版本") }
         }
         progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

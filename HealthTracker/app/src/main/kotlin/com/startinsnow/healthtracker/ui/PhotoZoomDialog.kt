@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,10 @@ fun PhotoZoomDialog(path: String, onCancel: () -> Unit, onConfirm: (PhotoCrop) -
     val bitmap by produceState<Bitmap?>(initialValue = null, path) {
         value = withContext(Dispatchers.IO) { decodeThumbnail(path, 1600) }
     }
+    DisposableEffect(bitmap) {
+        val bmp = bitmap
+        onDispose { if (bmp != null && !bmp.isRecycled) bmp.recycle() }
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var tx by remember { mutableFloatStateOf(0f) }
     var ty by remember { mutableFloatStateOf(0f) }
@@ -65,7 +70,7 @@ fun PhotoZoomDialog(path: String, onCancel: () -> Unit, onConfirm: (PhotoCrop) -
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)) {
                 TextButton(onClick = { scale = 1f; tx = 0f; ty = 0f }) { Text("還原") }
                 TextButton(onClick = onCancel) { Text("取消") }
-                Button(enabled = bitmap != null, onClick = {
+                Button(enabled = bitmap != null && boxW > 0f && boxH > 0f, onClick = {
                     val b = bitmap ?: return@Button
                     onConfirm(PhotoOcr.visibleCrop(boxW, boxH, b.width, b.height, scale, tx, ty))
                 }) { Text("辨識此範圍") }
@@ -82,9 +87,12 @@ fun PhotoZoomDialog(path: String, onCancel: () -> Unit, onConfirm: (PhotoCrop) -
                     }
                     .pointerInput(Unit) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 8f)
-                            tx += pan.x
-                            ty += pan.y
+                            val nextScale = (scale * zoom).coerceIn(1f, 8f)
+                            scale = nextScale
+                            val maxTx = (boxW * (nextScale - 1f) / 2f).coerceAtLeast(0f)
+                            val maxTy = (boxH * (nextScale - 1f) / 2f).coerceAtLeast(0f)
+                            tx = (tx + pan.x).coerceIn(-maxTx, maxTx)
+                            ty = (ty + pan.y).coerceIn(-maxTy, maxTy)
                         }
                     },
             ) {

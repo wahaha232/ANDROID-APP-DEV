@@ -95,4 +95,9 @@ class OverviewMathTest {
         assertEquals("2 天前", OverviewMath.relativeAge(NOW - 2 * DAY - 1000, NOW))
         assertEquals("剛剛", OverviewMath.relativeAge(NOW + 1000, NOW))
     }
+
+    @Test fun niceScaleHandlesReversedBounds() {
+        val s = OverviewMath.niceScale(150.0, 90.0)
+        assertTrue(s.min <= 90.0 && s.max >= 150.0 && s.ticks.size >= 2)
+    }
 }

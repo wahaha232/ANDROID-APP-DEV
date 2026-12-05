@@ -18,6 +18,7 @@ object DigitLocator {
     }
 
     private fun bars(gray: IntArray, w: Int, h: Int): List<Bar> {
+        if (w < 2 || h < 2 || gray.size < w * h) return emptyList()
         val blur = SevenSegmentReader.boxBlur(gray, w, h, 1)
         val bg = SevenSegmentReader.boxBlur(blur, w, h, 30)
         val sorted = blur.sorted()

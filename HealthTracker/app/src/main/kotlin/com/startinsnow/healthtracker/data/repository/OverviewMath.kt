@@ -49,8 +49,8 @@ object OverviewMath {
     /** 1／2／5 × 10^n 的漂亮刻度（與網站圖表同一套規則）。 */
     fun niceScale(min: Double, max: Double, count: Int = 5): Scale {
         if (!min.isFinite() || !max.isFinite()) return Scale(0.0, 1.0, listOf(0.0, 1.0))
-        var lo = min
-        var hi = max
+        var lo = minOf(min, max)
+        var hi = maxOf(min, max)
         if (lo == hi) { lo -= 1; hi += 1 }
         val rough = (hi - lo) / maxOf(1, count - 1)
         val pow = 10.0.pow(floor(log10(rough)))

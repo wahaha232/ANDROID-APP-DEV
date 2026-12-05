@@ -119,7 +119,7 @@ fun CalendarHeatmap(records: List<HealthRecord>, zone: ZoneId, today: LocalDate)
             val day = records.filter { Instant.ofEpochMilli(it.measuredAt).atZone(zone).toLocalDate() == d }.sortedBy { it.measuredAt }
             Text(
                 if (day.isEmpty()) "${d.monthValue}/${d.dayOfMonth}：沒有紀錄"
-                else "${d.monthValue}/${d.dayOfMonth}：" + day.joinToString("　") { "${it.value.toInt()}（${dayTime.format(Instant.ofEpochMilli(it.measuredAt).atZone(zone))}）" },
+                else "${d.monthValue}/${d.dayOfMonth}：" + day.joinToString("　") { "${formatMain(it)}（${dayTime.format(Instant.ofEpochMilli(it.measuredAt).atZone(zone))}）" },
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 2.dp),
             )

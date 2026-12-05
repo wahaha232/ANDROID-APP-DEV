@@ -58,44 +58,53 @@ fun ReportSection(records: HealthRecordRepository, settings: UserSettingsReposit
             }
         }
         suspend fun generate(all: List<com.startinsnow.healthtracker.data.db.HealthRecord>, name: String, low: Double?, high: Double?) {
-            run {
-                try {
-                    val now = System.currentTimeMillis()
-                    val data = ReportBuilder.build(all, name, low, high, days, now)
-                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-                    dir.listFiles()?.forEach { it.delete() } // 舊的報告含健康資料，不留在快取
-                    val stamp = DateTimeFormatter.ofPattern("yyyyMMdd").format(java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
-                    val file = File(dir, "glucose_report_${stamp}_${days}d.pdf")
-                    withContext(Dispatchers.IO) { file.outputStream().use { PdfReport.write(data, now, ZoneId.systemDefault(), it) } }
-                    val uri = FileProvider.getUriForFile(context, PhotoStore.authority(context), file)
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/pdf"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(send, "分享血糖記錄報告"))
-                    message = "已產生報告：血糖 ${data.glucoseTotal} 筆（近 $days 天）"
-                } catch (e: Exception) {
-                    message = "產生報告失敗：${e.message}"
-                } finally {
-                    busy = false
+            val now = System.currentTimeMillis()
+            val data = ReportBuilder.build(all, name, low, high, days, now)
+            val file = withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                dir.listFiles()?.forEach { it.delete() } // 舊的報告含健康資料，不留在快取
+                val stamp = DateTimeFormatter.ofPattern("yyyyMMdd").format(java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+                File(dir, "glucose_report_${stamp}_${days}d.pdf").also { f ->
+                    f.outputStream().use { PdfReport.write(data, now, ZoneId.systemDefault(), it) }
                 }
             }
+            val uri = FileProvider.getUriForFile(context, PhotoStore.authority(context), file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "分享血糖記錄報告"))
+            message = "已產生報告：血糖 ${data.glucoseTotal} 筆（近 $days 天）"
         }
 
         Button(enabled = !busy, onClick = {
             busy = true
             message = null
             scope.launch {
-                val user = settings.settings.first()
-                generate(records.observeAll().first(), user.displayName, user.glucoseLow, user.glucoseHigh)
+                try {
+                    val user = settings.settings.first()
+                    generate(records.observeAll().first(), user.displayName, user.glucoseLow, user.glucoseHigh)
+                } catch (e: Exception) {
+                    message = "產生報告失敗：${e.message}"
+                } finally {
+                    busy = false
+                }
             }
         }) { Text(if (busy) "產生中…" else "產生 PDF 並分享") }
         if (BuildConfig.DEBUG) {
             OutlinedButton(enabled = !busy, onClick = {
                 busy = true
                 message = null
-                scope.launch { generate(SampleReport.records(System.currentTimeMillis()), "範例", 70.0, 140.0) }
+                scope.launch {
+                    try {
+                        generate(SampleReport.records(System.currentTimeMillis()), "範例", 70.0, 140.0)
+                    } catch (e: Exception) {
+                        message = "產生報告失敗：${e.message}"
+                    } finally {
+                        busy = false
+                    }
+                }
             }) { Text("預覽範例報告（假資料，僅除錯版）") }
         }
         message?.let { Text(it) }

@@ -41,4 +41,15 @@ class PhotoOcrTest {
         assertEquals(2f, PhotoOcr.upscaleFactor(700, 400), 0.001f)
         assertEquals(4f, PhotoOcr.upscaleFactor(50, 40), 0.001f)
     }
+
+    @Test fun zeroBoxSizeFallsBackToWholePhotoWithoutNaN() {
+        val c = PhotoOcr.visibleCrop(0f, 0f, 1000, 2000, 1f, 0f, 0f)
+        assertEquals(0f, c.left, 0.001f); assertEquals(0f, c.top, 0.001f)
+        assertEquals(1f, c.right, 0.001f); assertEquals(1f, c.bottom, 0.001f)
+    }
+
+    @Test fun tinyImageDoesNotCrashDigitSearch() {
+        assertEquals(null, com.startinsnow.healthtracker.ocr.DigitSearch.search(IntArray(0), 0, 0))
+        assertEquals(null, com.startinsnow.healthtracker.ocr.DigitSearch.search(IntArray(1), 1, 1))
+    }
 }

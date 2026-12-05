@@ -7,6 +7,10 @@ import androidx.compose.runtime.setValue
 import com.startinsnow.healthtracker.BuildConfig
 import com.startinsnow.healthtracker.data.db.HealthRecordDao
 import com.startinsnow.healthtracker.ocr.PhotoStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -31,6 +35,7 @@ class CloudSync(context: Context, private val dao: HealthRecordDao) {
     val isConfigured: Boolean get() = engine != null
 
     val sessions: SessionStore = DataStoreSessionStore(appContext)
+    private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         engine = build(readUrl(), readKey())
@@ -51,15 +56,30 @@ class CloudSync(context: Context, private val dao: HealthRecordDao) {
         if (!isSupabaseUrl(u)) return "網址格式應為 https://xxxx.supabase.co"
         if (k.length < 30) return "anon 金鑰格式不正確（請貼上 Supabase 的 anon public key）"
         anonKeyProblem(k)?.let { return it }
+        val prevUrl = readUrl()
         prefs.edit().putString(KEY_URL, u).putString(KEY_KEY, k).apply()
+        if (prevUrl != null && prevUrl != u) {
+            bgScope.launch {
+                sessions.save(null)
+                sessions.setCursor(null)
+            }
+        }
         engine = build(u, k)
         return null
     }
 
     /** 移除 App 內設定，回到建置時的預設值（如果有的話）。 */
     fun clearConfig() {
+        val prevUrl = readUrl()
         prefs.edit().remove(KEY_URL).remove(KEY_KEY).apply()
-        engine = build(readUrl(), readKey())
+        val nextUrl = readUrl()
+        if (prevUrl != nextUrl) {
+            bgScope.launch {
+                sessions.save(null)
+                sessions.setCursor(null)
+            }
+        }
+        engine = build(nextUrl, readKey())
     }
 
     private fun readUrl(): String? =
@@ -77,10 +97,11 @@ class CloudSync(context: Context, private val dao: HealthRecordDao) {
         return SyncEngine(
             store = RoomSyncStore(dao = dao),
             api = SupabaseApi(url, key),
-            sessions = DataStoreSessionStore(appContext),
+            sessions = sessions,
             readPhoto = { path -> File(path).takeIf { it.isFile }?.readBytes() },
             savePhoto = { id, bytes -> PhotoStore.saveBytes(appContext, id, bytes)?.absolutePath },
             photoExists = { path -> path != null && File(path).isFile },
+            deleteLocalPhoto = { path -> PhotoStore.delete(path) },
         )
     }
 

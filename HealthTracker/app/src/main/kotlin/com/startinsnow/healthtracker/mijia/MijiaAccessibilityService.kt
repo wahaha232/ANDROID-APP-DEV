@@ -2,6 +2,7 @@ package com.startinsnow.healthtracker.mijia
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.startinsnow.healthtracker.HealthTrackerApp
@@ -58,10 +59,13 @@ class MijiaAccessibilityService : AccessibilityService() {
     /** 解析目前米家畫面；回傳 true 表示這次有讀到一組體重／體脂率（不代表一定新增紀錄）。 */
     fun captureNow(force: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
-        if (root.packageName?.toString() != MIJIA_PACKAGE) return false
-
         val texts = ArrayList<UiText>()
-        collect(root, texts)
+        try {
+            if (root.packageName?.toString() != MIJIA_PACKAGE) return false
+            collect(root, texts)
+        } finally {
+            recycleNode(root)
+        }
         if (texts.isEmpty()) return false
 
         val now = System.currentTimeMillis()
@@ -75,22 +79,26 @@ class MijiaAccessibilityService : AccessibilityService() {
 
         val signature = "${reading.measuredAt}|${reading.weightKg}|${reading.bodyFatPercent}"
         if (!force && signature == lastSignature) return true
-        lastSignature = signature
 
         val raw = rawLines(texts)
         val records = (application as HealthTrackerApp).records
         scope.launch {
-            val result = records.importMijiaReading(MijiaScreenParser.toRecords(reading))
-            val event = MijiaCaptureStore.Event(
-                seq = MijiaCaptureStore.nextSeq(),
-                at = now,
-                reading = reading,
-                inserted = result.inserted,
-                skipped = result.skipped,
-                raw = raw,
-            )
-            MijiaCaptureStore.saveLast(this@MijiaAccessibilityService, event)
-            MijiaCaptureStore.publish(event)
+            try {
+                val result = records.importMijiaReading(MijiaScreenParser.toRecords(reading))
+                lastSignature = signature
+                val event = MijiaCaptureStore.Event(
+                    seq = MijiaCaptureStore.nextSeq(),
+                    at = now,
+                    reading = reading,
+                    inserted = result.inserted,
+                    skipped = result.skipped,
+                    raw = raw,
+                )
+                MijiaCaptureStore.saveLast(this@MijiaAccessibilityService, event)
+                MijiaCaptureStore.publish(event)
+            } catch (_: Exception) {
+                // 寫入失敗時不記住 lastSignature，讓下次事件可重試
+            }
         }
         return true
     }
@@ -131,7 +139,18 @@ class MijiaAccessibilityService : AccessibilityService() {
         if (desc.isNotEmpty() && desc != text) out += UiText(desc, rect.left, rect.top, rect.right, rect.bottom)
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collect(child, out)
+            try {
+                collect(child, out)
+            } finally {
+                recycleNode(child)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun recycleNode(node: AccessibilityNodeInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            runCatching { node.recycle() }
         }
     }
 

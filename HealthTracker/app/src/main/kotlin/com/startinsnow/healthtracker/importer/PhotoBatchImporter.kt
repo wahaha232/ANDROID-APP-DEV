@@ -8,7 +8,9 @@ import com.startinsnow.healthtracker.data.repository.AttachOutcome
 import com.startinsnow.healthtracker.data.repository.HealthRecordRepository
 import com.startinsnow.healthtracker.ocr.PhotoOcr
 import com.startinsnow.healthtracker.ocr.PhotoStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 data class BatchResult(
@@ -44,6 +46,8 @@ class PhotoBatchImporter(private val context: Context, private val records: Heal
             onProgress(i, uris.size)
             r = try {
                 one(uri, r)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 r.copy(failed = r.failed + 1)
             }
@@ -77,7 +81,7 @@ class PhotoBatchImporter(private val context: Context, private val records: Heal
                 AddOutcome.INVALID -> r.copy(noValue = r.noValue + 1)
             }
         } finally {
-            if (!keep) file.delete()
+            if (!keep) withContext(NonCancellable + Dispatchers.IO) { file.delete() }
         }
     }
 

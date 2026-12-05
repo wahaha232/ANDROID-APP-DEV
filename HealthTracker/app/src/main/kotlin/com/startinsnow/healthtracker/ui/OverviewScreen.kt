@@ -1,41 +1,44 @@
 package com.startinsnow.healthtracker.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlin.math.abs
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,68 +47,177 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.startinsnow.healthtracker.cloud.CloudSync
 import com.startinsnow.healthtracker.data.db.HealthRecord
 import com.startinsnow.healthtracker.data.db.MeasureContext
+import com.startinsnow.healthtracker.data.db.RecordType
 import com.startinsnow.healthtracker.data.prefs.UserSettings
 import com.startinsnow.healthtracker.data.prefs.UserSettingsRepository
-import com.startinsnow.healthtracker.data.repository.HealthStandards
-import com.startinsnow.healthtracker.data.db.RecordType
 import com.startinsnow.healthtracker.data.repository.HealthRecordRepository
+import com.startinsnow.healthtracker.data.repository.HealthStandards
 import com.startinsnow.healthtracker.data.repository.OverviewMath
 import com.startinsnow.healthtracker.ui.theme.AppCard
+import com.startinsnow.healthtracker.ui.theme.BrandAqua
 import com.startinsnow.healthtracker.ui.theme.BrandBlue
+import com.startinsnow.healthtracker.ui.theme.BrandRed
 import com.startinsnow.healthtracker.ui.theme.BrandTeal
+import com.startinsnow.healthtracker.ui.theme.MetricIconBadge
+import com.startinsnow.healthtracker.ui.theme.StatusPill
 import com.startinsnow.healthtracker.ui.theme.recordAccent
-import com.startinsnow.healthtracker.ui.theme.recordIcon
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
 @Composable
-private fun GlucoseHero(latest: HealthRecord?, now: Long, zone: ZoneId, avg7: Double?, onAdd: () -> Unit) {
-    val brush = Brush.linearGradient(listOf(BrandBlue, BrandTeal))
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(brush).padding(20.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    Icon(Icons.Filled.WaterDrop, contentDescription = null, tint = Color(0xFFD6303E), modifier = Modifier.size(18.dp))
+private fun GlucoseHero(
+    latest: HealthRecord?,
+    now: Long,
+    zone: ZoneId,
+    stats7: OverviewMath.Stats?,
+    onAdd: () -> Unit,
+) {
+    val brush = Brush.linearGradient(listOf(BrandBlue, BrandTeal, BrandAqua))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(brush),
+    ) {
+        // 柔和裝飾光暈（純背景點綴，不影響可讀性）
+        Box(
+            Modifier
+                .size(160.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = 46.dp, y = (-42).dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f)),
+        )
+        Box(
+            Modifier
+                .size(110.dp)
+                .align(Alignment.BottomEnd)
+                .offset(x = (-18).dp, y = 44.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.06f)),
+        )
+
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(Color.White),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.WaterDrop, contentDescription = null, tint = BrandRed, modifier = Modifier.size(18.dp))
+                    }
+                    Text("最新血糖", style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.94f))
                 }
-                Text("最新血糖", style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.9f))
+                latest?.let {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            buildString {
+                                it.context?.let { c -> append(c.label).append(" · ") }
+                                append(OverviewMath.relativeAge(it.measuredAt, now))
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
             if (latest == null) {
-                Text("還沒有血糖紀錄", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text("新增第一筆，可用拍照辨識數值。", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f))
-                Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BrandBlue)) { Text("記錄第一筆血糖") }
+                Spacer(Modifier.height(2.dp))
+                Text("還沒有血糖紀錄", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                Text("新增第一筆，可用拍照自動辨識血糖機數值。", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))
+                Spacer(Modifier.height(4.dp))
+                Button(
+                    onClick = onAdd,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BrandBlue),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("記錄第一筆血糖")
+                }
             } else {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${latest.value.toInt()}", style = MaterialTheme.typography.displayLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = Color.White)
-                    Text(RecordType.BLOOD_GLUCOSE.unit, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.9f), modifier = Modifier.padding(bottom = 10.dp))
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${latest.value.toInt()}",
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 54.sp, lineHeight = 58.sp),
+                        color = Color.White,
+                    )
+                    Text(
+                        RecordType.BLOOD_GLUCOSE.unit,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
                 }
                 Text(
-                    dateTime.format(Instant.ofEpochMilli(latest.measuredAt).atZone(zone)) + "（${OverviewMath.relativeAge(latest.measuredAt, now)}）",
-                    style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f),
+                    dateTime.format(Instant.ofEpochMilli(latest.measuredAt).atZone(zone)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.84f),
                 )
-                avg7?.let {
-                    Text("近 7 天平均 ${"%.0f".format(it)} mg/dL", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+                stats7?.let { s ->
+                    Surface(
+                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.14f),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            HeroMicroStat("近 7 天平均", "${"%.0f".format(s.avg)}")
+                            HeroMicroStat("最低", "${"%.0f".format(s.min)}")
+                            HeroMicroStat("最高", "${"%.0f".format(s.max)}")
+                            HeroMicroStat("筆數", "${s.count}")
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HeroMicroStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium, color = Color.White)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.78f))
     }
 }
 
@@ -140,9 +252,12 @@ fun OverviewScreen(records: HealthRecordRepository, cloud: CloudSync, settings: 
     var days by rememberSaveable { mutableIntStateOf(7) }
     var addType by remember { mutableStateOf<RecordType?>(null) }
     val zone = remember { ZoneId.systemDefault() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val now = System.currentTimeMillis()
-    val latestGlucose = OverviewMath.latest(list, RecordType.BLOOD_GLUCOSE)
+    val scope = rememberCoroutineScope()
+    val now = remember(list) { System.currentTimeMillis() }
+    val latestGlucose = remember(list) { OverviewMath.latest(list, RecordType.BLOOD_GLUCOSE) }
+    val glucoseStats7 = remember(list, now) {
+        OverviewMath.stats(OverviewMath.window(list, RecordType.BLOOD_GLUCOSE, 7, now))
+    }
 
     if (loaded == null) {
         Box(Modifier.fillMaxSize())
@@ -150,14 +265,59 @@ fun OverviewScreen(records: HealthRecordRepository, cloud: CloudSync, settings: 
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        GlucoseHero(latestGlucose, now, zone, OverviewMath.stats(OverviewMath.window(list, RecordType.BLOOD_GLUCOSE, 7, now))?.avg) { addType = RecordType.BLOOD_GLUCOSE }
+        GlucoseHero(latestGlucose, now, zone, glucoseStats7) { addType = RecordType.BLOOD_GLUCOSE }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { addType = RecordType.BLOOD_GLUCOSE }, modifier = Modifier.weight(1f)) { Text("記錄血糖") }
-            FilledTonalButton(onClick = { addType = RecordType.WEIGHT }, modifier = Modifier.weight(1f)) { Text("記錄其他") }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { addType = RecordType.BLOOD_GLUCOSE },
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Icon(Icons.Filled.WaterDrop, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("記錄血糖")
+            }
+            FilledTonalButton(
+                onClick = { addType = RecordType.WEIGHT },
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("記錄其他")
+            }
+        }
+
+        if (pending > 0) {
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.CloudUpload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        "有 $pending 筆紀錄等待同步到雲端（可到設定頁立即同步，或等每晚 20:00 自動上傳）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
         }
 
         TrendCard(
@@ -166,18 +326,40 @@ fun OverviewScreen(records: HealthRecordRepository, cloud: CloudSync, settings: 
             onCtx = { ctxName = it },
         ) { days = it }
 
-        val others = listOf(RecordType.WEIGHT, RecordType.BODY_FAT, RecordType.BLOOD_PRESSURE)
-            .mapNotNull { t -> OverviewMath.latest(list, t) }
+        val others = remember(list) {
+            listOf(RecordType.WEIGHT, RecordType.BODY_FAT, RecordType.BLOOD_PRESSURE)
+                .mapNotNull { t -> OverviewMath.latest(list, t) }
+        }
         if (others.isNotEmpty()) {
-            AppCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("其他最新數值", style = MaterialTheme.typography.titleSmall)
-                    others.forEach { r ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(recordIcon(r.type), contentDescription = null, tint = recordAccent(r.type), modifier = Modifier.size(20.dp))
-                            Text("${r.type.label}　${formatMain(r)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Text(OverviewMath.relativeAge(r.measuredAt, now), style = MaterialTheme.typography.bodySmall)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "其他最新數值",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                others.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { r ->
+                            AppCard(Modifier.weight(1f)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        MetricIconBadge(r.type, size = 32.dp, iconSize = 17.dp)
+                                        Text(r.type.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(formatMain(r), style = MaterialTheme.typography.titleLarge)
+                                    Text(
+                                        OverviewMath.relativeAge(r.measuredAt, now),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -185,73 +367,118 @@ fun OverviewScreen(records: HealthRecordRepository, cloud: CloudSync, settings: 
 
         // 標準判定：用「近 30 天平均值」判定，不是只看最近一筆。
         val standardsDays = 30
-        val standardRows = listOf(RecordType.WEIGHT, RecordType.BODY_FAT, RecordType.BLOOD_GLUCOSE).mapNotNull { t ->
-            val window = OverviewMath.window(list, t, standardsDays, now)
-            if (window.isEmpty()) return@mapNotNull null
-            // 血糖依情境分開平均；有空腹／餐前就用它，其次餐後，最後才全部混算。
-            val (used, usedContext, contextLabel) = if (t == RecordType.BLOOD_GLUCOSE) {
-                val fasting = window.filter { it.context == MeasureContext.FASTING || it.context == MeasureContext.BEFORE_MEAL }
-                val afterMeal = window.filter { it.context == MeasureContext.AFTER_MEAL }
-                when {
-                    fasting.isNotEmpty() -> Triple(fasting, MeasureContext.FASTING as MeasureContext?, "空腹／餐前")
-                    afterMeal.isNotEmpty() -> Triple(afterMeal, MeasureContext.AFTER_MEAL as MeasureContext?, "餐後")
-                    else -> Triple(window, null as MeasureContext?, "未分情境")
+        val standardRows = remember(list, user, now) {
+            listOf(RecordType.WEIGHT, RecordType.BODY_FAT, RecordType.BLOOD_GLUCOSE).mapNotNull { t ->
+                val window = OverviewMath.window(list, t, standardsDays, now)
+                if (window.isEmpty()) return@mapNotNull null
+                val (used, usedContext, contextLabel) = if (t == RecordType.BLOOD_GLUCOSE) {
+                    val fasting = window.filter { it.context == MeasureContext.FASTING || it.context == MeasureContext.BEFORE_MEAL }
+                    val afterMeal = window.filter { it.context == MeasureContext.AFTER_MEAL }
+                    when {
+                        fasting.isNotEmpty() -> Triple(fasting, MeasureContext.FASTING as MeasureContext?, "空腹／餐前")
+                        afterMeal.isNotEmpty() -> Triple(afterMeal, MeasureContext.AFTER_MEAL as MeasureContext?, "餐後")
+                        else -> Triple(window, null as MeasureContext?, "未分情境")
+                    }
+                } else {
+                    Triple(window, null as MeasureContext?, null)
                 }
-            } else {
-                Triple(window, null as MeasureContext?, null)
+                val average = used.map { it.value }.average()
+                val assessment = assessmentForAverage(t, average, user, usedContext) ?: return@mapNotNull null
+                AverageStandardRow(t, average, used.size, assessment, contextLabel)
             }
-            val average = used.map { it.value }.average()
-            val assessment = assessmentForAverage(t, average, user, usedContext) ?: return@mapNotNull null
-            AverageStandardRow(t, average, used.size, assessment, contextLabel)
         }
         if (standardRows.isNotEmpty()) {
             AppCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("標準判定（近 $standardsDays 天平均）", style = MaterialTheme.typography.titleSmall)
-                    Text("以區間平均值判定，不是只看最近一筆；依衛福部／WHO 標準，僅供參考。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    standardRows.forEach { row ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(recordIcon(row.type), contentDescription = null, tint = recordAccent(row.type), modifier = Modifier.size(20.dp))
-                            Column(Modifier.weight(1f)) {
-                                val bmi = if (row.type == RecordType.WEIGHT) HealthStandards.bmi(row.average, user.heightCm) else null
-                                val avgText = buildString {
-                                    append(row.type.label).append(" 平均 ")
-                                    append(fmtNumber(row.average, if (row.type == RecordType.BLOOD_GLUCOSE) 0 else 1))
-                                    append(' ').append(row.type.unit)
-                                    if (bmi != null) append("（BMI ${fmtNumber(bmi, 1)}）")
-                                    row.contextLabel?.let { append("（$it）") }
-                                    append("，${row.count} 筆")
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("標準判定（近 $standardsDays 天平均）", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "以區間平均值判定，依衛福部／WHO 標準，僅供參考。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    standardRows.forEachIndexed { idx, row ->
+                        if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            MetricIconBadge(row.type, size = 36.dp, iconSize = 18.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    val bmi = if (row.type == RecordType.WEIGHT) HealthStandards.bmi(row.average, user.heightCm) else null
+                                    val avgText = buildString {
+                                        append(row.type.label).append(" ")
+                                        append(fmtNumber(row.average, if (row.type == RecordType.BLOOD_GLUCOSE) 0 else 1))
+                                        append(' ').append(row.type.unit)
+                                        if (bmi != null) append(" · BMI ${fmtNumber(bmi, 1)}")
+                                    }
+                                    Text(avgText, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    StatusPill(row.assessment.label, assessmentColor(row.assessment.severity))
                                 }
-                                Text(avgText, style = MaterialTheme.typography.bodyMedium)
-                                Text(row.assessment.label + "（平均判定）", color = assessmentColor(row.assessment.severity), style = MaterialTheme.typography.bodySmall)
+                                val meta = buildString {
+                                    row.contextLabel?.let { append("$it · ") }
+                                    append("平均判定，共 ${row.count} 筆")
+                                }
+                                Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(row.assessment.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                     HealthStandards
                         .healthyWeightRange(user.heightCm, HealthStandards.ageFromBirthYear(user.birthYear))
-                        ?.let { Text("標準體重：${it.detail}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        ?.let {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            Text("標準體重：${it.detail}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                 }
             }
         }
 
         if (list.isNotEmpty()) {
             AppCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("最近紀錄", style = MaterialTheme.typography.titleSmall)
-                    list.take(3).forEach { r ->
-                        Text(
-                            "${r.type.label}　${formatMain(r)}　" + dateTime.format(Instant.ofEpochMilli(r.measuredAt).atZone(zone)),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("最近紀錄", style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = onSeeAll) {
+                            Text("查看全部")
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                     }
-                    TextButton(onClick = onSeeAll) { Text("查看全部紀錄") }
+                    list.take(3).forEachIndexed { idx, r ->
+                        if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            MetricIconBadge(r.type, size = 34.dp, iconSize = 18.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(formatMain(r), style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    r.type.label + (r.context?.let { " · ${it.label}" }.orEmpty()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                dateTime.format(Instant.ofEpochMilli(r.measuredAt).atZone(zone)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
-        }
-
-        if (pending > 0) {
-            Text("有 $pending 筆紀錄等待同步到雲端（到設定頁按「立即同步」，或等每晚 20:00 自動上傳）。", style = MaterialTheme.typography.bodySmall)
         }
     }
 
@@ -277,20 +504,33 @@ private fun TrendCard(
 ) {
     val isGlucose = type == RecordType.BLOOD_GLUCOSE
     val ctx = if (isGlucose) MeasureContext.entries.firstOrNull { it.name == ctxName } else null
-    val window = OverviewMath.window(list, type, days, now).let { if (isGlucose) OverviewMath.byContext(it, ctx) else it }
-    val stats = OverviewMath.stats(window)
-    val decimals = if (isGlucose) 0 else 1
+    val window = remember(list, type, days, now, ctx) {
+        OverviewMath.window(list, type, days, now).let { if (isGlucose) OverviewMath.byContext(it, ctx) else it }
+    }
+    val stats = remember(window) { OverviewMath.stats(window) }
+    val decimals = if (isGlucose || type == RecordType.BLOOD_PRESSURE) 0 else 1
     val unit = type.unit
+    val accent = recordAccent(type)
+
     AppCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                when (mode.coerceIn(0, 2)) {
-                    0 -> "${type.label}趨勢（$unit）"
-                    1 -> "測量日曆"
-                    else -> "測量時段"
-                },
-                style = MaterialTheme.typography.titleSmall,
-            )
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    when (mode.coerceIn(0, 2)) {
+                        0 -> "${type.label}趨勢（$unit）"
+                        1 -> "${type.label}日曆"
+                        else -> "${type.label}時段"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (mode != 1 && stats != null) {
+                    StatusPill("${stats.count} 筆", accent)
+                }
+            }
             // 可切換要看的數值：血糖 / 體重 / 體脂率 / 血壓
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(RecordType.BLOOD_GLUCOSE, RecordType.WEIGHT, RecordType.BODY_FAT, RecordType.BLOOD_PRESSURE).forEach { t ->
@@ -322,14 +562,25 @@ private fun TrendCard(
                 }
             }
             if (mode == 1) {
-                val heat = list.filter { it.type == type }
-                CalendarHeatmap(if (isGlucose) OverviewMath.byContext(heat, ctx) else heat, zone, java.time.LocalDate.now(zone))
+                val heat = remember(list, type, ctx) {
+                    val byType = list.filter { it.type == type }
+                    if (isGlucose) OverviewMath.byContext(byType, ctx) else byType
+                }
+                CalendarHeatmap(heat, zone, java.time.LocalDate.now(zone))
             } else if (window.isEmpty() || (mode == 0 && window.size < 2)) {
-                Text(
-                    if (window.isEmpty()) "近 $days 天沒有${type.label}紀錄"
-                    else "資料不足（近 $days 天只有 1 筆，至少要 2 筆才畫趨勢）",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                ) {
+                    Text(
+                        if (window.isEmpty()) "近 $days 天沒有${type.label}紀錄"
+                        else "資料不足（近 $days 天只有 1 筆，至少要 2 筆才畫趨勢）",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             } else {
                 if (mode == 2) {
                     DailyDistributionChart(
@@ -339,75 +590,104 @@ private fun TrendCard(
                 } else {
                     TrendChart(
                         window, zone, if (isGlucose && low != null && high != null) low to high else null,
-                        unit = unit, decimals = decimals,
+                        unit = unit, decimals = decimals, accent = accent,
                     )
                 }
             }
             if (mode != 1) stats?.let {
-                Text(
-                    "近 $days 天：${it.count} 筆　平均 ${fmtNumber(it.avg, decimals)}　最低 ${fmtNumber(it.min, decimals)}　最高 ${fmtNumber(it.max, decimals)} $unit",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("平均 ${fmtNumber(it.avg, decimals)}", style = MaterialTheme.typography.labelMedium)
+                        Text("最低 ${fmtNumber(it.min, decimals)}", style = MaterialTheme.typography.labelMedium)
+                        Text("最高 ${fmtNumber(it.max, decimals)} $unit", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
             if (mode != 1 && isGlucose) OverviewMath.inRange(window, low, high)?.let {
                 Text(
                     "落在您設定的血糖範圍（${low?.toInt()}–${high?.toInt()}）內：${it.inRange}/${it.total} 筆（${it.percent}%）",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (type == RecordType.BLOOD_PRESSURE) {
-                Text("血壓趨勢顯示收縮壓（第一數值）。", style = MaterialTheme.typography.bodySmall)
+                Text("血壓趨勢顯示收縮壓（第一數值）。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/** 折線圖（2dp 線、含底色環的圓點、髮絲格線；文字用文字色，線色藍色，亮／暗各自選色）。 */
+/**
+ * 折線圖：直線連接（不平滑插值，維持健康紀錄真實性）、柔和下方漸層面積、含底色環圓點、
+ * 觸控／拖曳虛線指示線與防超界氣泡（互動與視覺模式參考 android/compose-samples JetLagged, Apache-2.0）。
+ */
 @Composable
-private fun TrendChart(points: List<HealthRecord>, zone: ZoneId, band: Pair<Double, Double>?, unit: String, decimals: Int) {
-    val bandColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+private fun TrendChart(
+    points: List<HealthRecord>,
+    zone: ZoneId,
+    band: Pair<Double, Double>?,
+    unit: String,
+    decimals: Int,
+    accent: Color,
+) {
+    val bandColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    val bandBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     val dark = isSystemInDarkTheme()
-    val lineColor = if (dark) Color(0xFF3987E5) else Color(0xFF2A78D6)
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val lineColor = if (dark) accent else accent
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val ringColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val ringColor = MaterialTheme.colorScheme.surface
     val measurer = rememberTextMeasurer()
     val label = TextStyle(fontSize = 10.sp, color = textColor)
-    val scale = OverviewMath.niceScale(
-        minOf(points.minOf { it.value }, band?.first ?: Double.MAX_VALUE),
-        maxOf(points.maxOf { it.value }, band?.second ?: -Double.MAX_VALUE),
-    )
+    val scale = remember(points, band) {
+        OverviewMath.niceScale(
+            minOf(points.minOf { it.value }, band?.first ?: Double.MAX_VALUE),
+            maxOf(points.maxOf { it.value }, band?.second ?: -Double.MAX_VALUE),
+        )
+    }
     val description = "趨勢圖，${points.size} 筆，最新 ${fmtNumber(points.last().value, decimals)} $unit；點選或左右拖曳可查看每一筆"
-    var sel by remember(points) { mutableStateOf<Int?>(null) } // 目前點選的資料點
+    var sel by remember(points) { mutableStateOf<Int?>(null) }
     val bubbleBg = MaterialTheme.colorScheme.inverseSurface
     val bubbleText = MaterialTheme.colorScheme.inverseOnSurface
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
 
     Canvas(
-        Modifier.fillMaxWidth().height(180.dp)
+        Modifier.fillMaxWidth().height(190.dp)
             .semantics { contentDescription = description }
             .pointerInput(points) {
-                detectTapGestures(onTap = { o -> sel = nearestIndex(points, o.x, size.width.toFloat(), 34.dp.toPx(), 8.dp.toPx()) })
+                detectTapGestures(onTap = { o -> sel = nearestIndex(points, o.x, size.width.toFloat(), 36.dp.toPx(), 10.dp.toPx()) })
             }
             .pointerInput(points) {
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> sel = nearestIndex(points, o.x, size.width.toFloat(), 34.dp.toPx(), 8.dp.toPx()) },
-                    onHorizontalDrag = { change, _ -> sel = nearestIndex(points, change.position.x, size.width.toFloat(), 34.dp.toPx(), 8.dp.toPx()) },
+                    onDragStart = { o -> sel = nearestIndex(points, o.x, size.width.toFloat(), 36.dp.toPx(), 10.dp.toPx()) },
+                    onHorizontalDrag = { change, _ -> sel = nearestIndex(points, change.position.x, size.width.toFloat(), 36.dp.toPx(), 10.dp.toPx()) },
                 )
             },
     ) {
-        val left = 34.dp.toPx()
-        val right = 8.dp.toPx()
-        val top = 8.dp.toPx()
-        val bottom = 20.dp.toPx()
-        val w = size.width - left - right
-        val h = size.height - top - bottom
+        val left = 36.dp.toPx()
+        val right = 10.dp.toPx()
+        val top = 10.dp.toPx()
+        val bottom = 22.dp.toPx()
+        val w = (size.width - left - right).coerceAtLeast(1f)
+        val h = (size.height - top - bottom).coerceAtLeast(1f)
         val t0 = points.first().measuredAt
         val t1 = points.last().measuredAt
         fun x(t: Long) = left + if (t1 == t0) w / 2 else (t - t0).toFloat() / (t1 - t0) * w
         fun y(v: Double) = top + h - ((v - scale.min) / (scale.max - scale.min)).toFloat() * h
 
         band?.let { (lo, hi) ->
-            drawRect(bandColor, topLeft = Offset(left, y(hi)), size = androidx.compose.ui.geometry.Size(w, y(lo) - y(hi)))
+            val yHi = y(hi)
+            val yLo = y(lo)
+            drawRect(bandColor, topLeft = Offset(left, yHi), size = Size(w, (yLo - yHi).coerceAtLeast(0f)))
+            drawLine(bandBorder, Offset(left, yHi), Offset(left + w, yHi), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+            drawLine(bandBorder, Offset(left, yLo), Offset(left + w, yLo), strokeWidth = 1.dp.toPx(), pathEffect = dash)
         }
         scale.ticks.forEach { tick ->
             val ty = y(tick)
@@ -415,44 +695,74 @@ private fun TrendChart(points: List<HealthRecord>, zone: ZoneId, band: Pair<Doub
             val tickDecimals = if (scale.ticks.any { abs(it - Math.round(it).toDouble()) > 1e-9 }) 1 else 0
             val text = fmtNumber(tick, tickDecimals)
             val m = measurer.measure(text, label)
-            drawText(m, topLeft = Offset(left - 6.dp.toPx() - m.size.width, ty - m.size.height / 2f))
+            drawText(m, topLeft = Offset((left - 6.dp.toPx() - m.size.width).coerceAtLeast(0f), ty - m.size.height / 2f))
         }
         listOf(t0, t1).distinct().forEachIndexed { i, t ->
             val text = monthDay.format(Instant.ofEpochMilli(t).atZone(zone))
             val m = measurer.measure(text, label)
-            val tx = if (i == 0) left else left + w - m.size.width
+            val tx = if (i == 0) left else (left + w - m.size.width).coerceAtLeast(left)
             drawText(m, topLeft = Offset(tx, size.height - m.size.height))
+        }
+        // 折線下方柔和漸層填滿
+        if (points.size >= 2) {
+            val fill = Path().apply {
+                moveTo(x(points.first().measuredAt), top + h)
+                points.forEach { p -> lineTo(x(p.measuredAt), y(p.value)) }
+                lineTo(x(points.last().measuredAt), top + h)
+                close()
+            }
+            drawPath(
+                path = fill,
+                brush = Brush.verticalGradient(
+                    colors = listOf(lineColor.copy(alpha = 0.22f), lineColor.copy(alpha = 0.0f)),
+                    startY = top,
+                    endY = top + h,
+                ),
+            )
         }
         for (i in 1 until points.size) {
             drawLine(
-                lineColor, Offset(x(points[i - 1].measuredAt), y(points[i - 1].value)), Offset(x(points[i].measuredAt), y(points[i].value)),
-                strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
+                lineColor,
+                Offset(x(points[i - 1].measuredAt), y(points[i - 1].value)),
+                Offset(x(points[i].measuredAt), y(points[i].value)),
+                strokeWidth = 2.4.dp.toPx(),
+                cap = StrokeCap.Round,
             )
         }
         points.forEach { p ->
-            drawCircle(ringColor, radius = 6.dp.toPx(), center = Offset(x(p.measuredAt), y(p.value)))
-            drawCircle(lineColor, radius = 4.dp.toPx(), center = Offset(x(p.measuredAt), y(p.value)))
+            val center = Offset(x(p.measuredAt), y(p.value))
+            drawCircle(ringColor, radius = 5.5.dp.toPx(), center = center)
+            drawCircle(lineColor, radius = 3.5.dp.toPx(), center = center)
         }
         val last = points.last()
         val picked = sel?.let { points.getOrNull(it) }
         if (picked == null) {
-            val lastText = measurer.measure(fmtNumber(last.value, decimals), TextStyle(fontSize = 11.sp, color = textColor))
-            drawText(lastText, topLeft = Offset((x(last.measuredAt) - lastText.size.width / 2f).coerceIn(left, left + w - lastText.size.width), y(last.value) - lastText.size.height - 8.dp.toPx()))
+            val lastText = measurer.measure(fmtNumber(last.value, decimals), TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = textColor))
+            val maxX = maxOf(left, left + w - lastText.size.width)
+            drawText(
+                lastText,
+                topLeft = Offset(
+                    (x(last.measuredAt) - lastText.size.width / 2f).coerceIn(left, maxX),
+                    (y(last.value) - lastText.size.height - 8.dp.toPx()).coerceAtLeast(0f),
+                ),
+            )
         } else {
             val px = x(picked.measuredAt)
             val py = y(picked.value)
-            drawLine(textColor.copy(alpha = 0.6f), Offset(px, top), Offset(px, top + h), strokeWidth = 1.dp.toPx())
+            drawLine(lineColor.copy(alpha = 0.55f), Offset(px, top), Offset(px, top + h), strokeWidth = 1.2.dp.toPx(), pathEffect = dash)
             drawCircle(ringColor, radius = 8.dp.toPx(), center = Offset(px, py))
-            drawCircle(lineColor, radius = 6.dp.toPx(), center = Offset(px, py))
-            val text = "${fmtNumber(picked.value, decimals)} $unit\n" + bubbleTime.format(Instant.ofEpochMilli(picked.measuredAt).atZone(zone))
-            val m = measurer.measure(text, TextStyle(fontSize = 12.sp, color = bubbleText))
-            val padX = 8.dp.toPx()
-            val padY = 5.dp.toPx()
+            drawCircle(lineColor, radius = 5.5.dp.toPx(), center = Offset(px, py))
+            val ctxSuffix = picked.context?.let { " · ${it.label}" }.orEmpty()
+            val text = "${fmtNumber(picked.value, decimals)} $unit$ctxSuffix\n" + bubbleTime.format(Instant.ofEpochMilli(picked.measuredAt).atZone(zone))
+            val m = measurer.measure(text, TextStyle(fontSize = 11.sp, color = bubbleText))
+            val padX = 9.dp.toPx()
+            val padY = 6.dp.toPx()
             val bw = m.size.width + padX * 2
             val bh = m.size.height + padY * 2
-            val bx = (px - bw / 2).coerceIn(left, left + w - bw)
-            val by = if (py - bh - 12.dp.toPx() >= 0f) py - bh - 12.dp.toPx() else py + 12.dp.toPx() // 上方放不下就放下面
-            drawRoundRect(bubbleBg, topLeft = Offset(bx, by), size = androidx.compose.ui.geometry.Size(bw, bh), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+            val maxBx = maxOf(left, left + w - bw)
+            val bx = (px - bw / 2).coerceIn(left, maxBx)
+            val by = if (py - bh - 12.dp.toPx() >= 0f) py - bh - 12.dp.toPx() else (py + 12.dp.toPx()).coerceAtMost(size.height - bh)
+            drawRoundRect(bubbleBg, topLeft = Offset(bx, by), size = Size(bw, bh), cornerRadius = CornerRadius(10.dp.toPx()))
             drawText(m, topLeft = Offset(bx + padX, by + padY))
         }
     }

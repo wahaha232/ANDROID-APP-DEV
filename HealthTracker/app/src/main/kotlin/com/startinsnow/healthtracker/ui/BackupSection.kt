@@ -114,7 +114,8 @@ fun BackupSection(records: HealthRecordRepository) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
                     scope.launch {
                         try {
                             restoreFrom(bytes, dialogPassword)
@@ -124,11 +125,13 @@ fun BackupSection(records: HealthRecordRepository) {
                         } catch (e: Exception) {
                             pendingBytes = null
                             message = "還原失敗：${e.message}"
+                        } finally {
+                            busy = false
                         }
                     }
-                }) { Text("還原") }
+                }) { Text(if (busy) "還原中…" else "還原") }
             },
-            dismissButton = { TextButton(onClick = { pendingBytes = null }) { Text("取消") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pendingBytes = null }) { Text("取消") } },
         )
     }
 

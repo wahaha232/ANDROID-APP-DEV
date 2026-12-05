@@ -155,6 +155,16 @@ class MijiaScreenParserTest {
         assertTrue(recs.isEmpty())
     }
 
+    @Test fun afternoon24hAndNoon11hParsedCorrectly() {
+        // 下午 14:30 不該再加 12 小時變成 26:30；中午 11:30 不該被改成 12:30
+        val afternoon = MijiaScreenParser.parseTimeMillis("下午 14:30", TAIPEI, NOW)
+        assertEquals(Instant.parse("2026-10-19T06:30:00Z").toEpochMilli(), afternoon)
+        val noon11 = MijiaScreenParser.parseTimeMillis("中午 11:30", TAIPEI, NOW)
+        assertEquals(Instant.parse("2026-10-19T03:30:00Z").toEpochMilli(), noon11)
+        val pm14 = MijiaScreenParser.parseTimeMillis("14:30 PM", TAIPEI, NOW)
+        assertEquals(Instant.parse("2026-10-19T06:30:00Z").toEpochMilli(), pm14)
+    }
+
     // ---- 寬鬆解析：米家常常不把頁面標題放進無障礙畫面，這時仍要能讀 ----
 
     private fun loose(texts: List<UiText>, fallback: Long = NOW) = MijiaScreenParser.parseLoose(texts, TAIPEI, NOW, fallback)

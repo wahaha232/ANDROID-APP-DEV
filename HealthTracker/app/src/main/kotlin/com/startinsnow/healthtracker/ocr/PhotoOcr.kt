@@ -33,9 +33,11 @@ object PhotoOcr {
      * 螢幕點 p 對應到未縮放的點 q = (p − 中心 − t) / scale + 中心。
      */
     fun visibleCrop(boxW: Float, boxH: Float, imgW: Int, imgH: Int, scale: Float, tx: Float, ty: Float): PhotoCrop {
+        if (boxW <= 0f || boxH <= 0f || imgW <= 0 || imgH <= 0 || scale <= 0f) return PhotoCrop(0f, 0f, 1f, 1f)
         val fit = min(boxW / imgW, boxH / imgH)
         val dw = imgW * fit
         val dh = imgH * fit
+        if (dw <= 0f || dh <= 0f) return PhotoCrop(0f, 0f, 1f, 1f)
         val left0 = (boxW - dw) / 2
         val top0 = (boxH - dh) / 2
         fun qx(p: Float) = (p - boxW / 2 - tx) / scale + boxW / 2
@@ -47,17 +49,25 @@ object PhotoOcr {
 
     private fun decodeCrop(file: File, crop: PhotoCrop?): Bitmap? {
         val full = BitmapFactory.decodeFile(file.absolutePath) ?: return null
-        if (crop == null) return upscale(full)
+        if (crop == null) return upscaleAndRecycle(full)
         val x = (crop.left * full.width).toInt().coerceIn(0, full.width - 1)
         val y = (crop.top * full.height).toInt().coerceIn(0, full.height - 1)
         val w = ((crop.right - crop.left) * full.width).toInt().coerceIn(1, full.width - x)
         val h = ((crop.bottom - crop.top) * full.height).toInt().coerceIn(1, full.height - y)
-        return upscale(Bitmap.createBitmap(full, x, y, max(w, 16).coerceAtMost(full.width - x), max(h, 16).coerceAtMost(full.height - y)))
+        val cropped = try {
+            Bitmap.createBitmap(full, x, y, max(w, 16).coerceAtMost(full.width - x), max(h, 16).coerceAtMost(full.height - y))
+        } finally {
+            full.recycle()
+        }
+        return upscaleAndRecycle(cropped)
     }
 
-    private fun upscale(src: Bitmap): Bitmap {
+    private fun upscaleAndRecycle(src: Bitmap): Bitmap {
         val f = upscaleFactor(src.width, src.height)
-        return if (f <= 1f) src else Bitmap.createScaledBitmap(src, (src.width * f).toInt(), (src.height * f).toInt(), true)
+        if (f <= 1f) return src
+        val scaled = Bitmap.createScaledBitmap(src, (src.width * f).toInt(), (src.height * f).toInt(), true)
+        if (scaled !== src) src.recycle()
+        return scaled
     }
 
     /** 灰階＋拉高對比，讓液晶數字和底色分得更開。 */
@@ -74,23 +84,29 @@ object PhotoOcr {
     /** 依序嘗試「原樣」「增強對比」，第一個讀到血糖數字的結果就回傳；都沒有回傳空清單。 */
     suspend fun candidates(file: File, crop: PhotoCrop? = null): List<GlucoseCandidate> {
         val base = withContext(Dispatchers.IO) { decodeCrop(file, crop) } ?: return emptyList()
-        // 先不靠文字辨識、直接在整張照片找七段數字（實測 41 張照片 37 張一次讀對）；其餘才走文字辨識與線索法
-        val digitSearchCandidate = withContext(Dispatchers.Default) {
-            val gray = grayRegion(base, 0, 0, base.width, base.height)
-            SevenSegmentReader.toGlucose(DigitSearch.search(gray, base.width, base.height))?.let { GlucoseCandidate(it, 3.0, "七段數字") }
+        var enhanced: Bitmap? = null
+        return try {
+            // 先不靠文字辨識、直接在整張照片找七段數字（實測 41 張照片 37 張一次讀對）；其餘才走文字辨識與線索法
+            val digitSearchCandidate = withContext(Dispatchers.Default) {
+                val gray = grayRegion(base, 0, 0, base.width, base.height)
+                SevenSegmentReader.toGlucose(DigitSearch.search(gray, base.width, base.height))?.let { GlucoseCandidate(it, 3.0, "七段數字") }
+            }
+            if (digitSearchCandidate != null) return listOf(digitSearchCandidate) // 已讀到，不必再跑文字辨識（較快）
+            for (pass in 0..1) {
+                val bmp = if (pass == 0) base else withContext(Dispatchers.Default) { enhance(base) }.also { enhanced = it }
+                val lines = OcrEngine.recognize(bmp)
+                if (com.startinsnow.healthtracker.BuildConfig.DEBUG) android.util.Log.d("PhotoOcr", "${bmp.width}x${bmp.height} lines=" + lines.joinToString(" | ") { "'${it.text}'(${it.height})" })
+                // 液晶七段數字一般文字辨識讀不出來：以辨識到的最大字（通常是數字的一部分）為線索，只看螢幕數字那一小塊
+                // 位置線索可能來自增強對比後的影像，但數字一律從原影像（未增強）讀：增強後的灰階分布會讓七段判讀失準
+                val seg = withContext(Dispatchers.Default) { sevenSegment(base, lines) }
+                val found = (listOfNotNull(seg) + GlucoseOcrParser.candidates(lines)).distinctBy { it.value }
+                if (found.isNotEmpty()) return found
+            }
+            emptyList()
+        } finally {
+            enhanced?.recycle()
+            base.recycle()
         }
-        if (digitSearchCandidate != null) return listOf(digitSearchCandidate) // 已讀到，不必再跑文字辨識（較快）
-        val variants = listOf(base, withContext(Dispatchers.Default) { enhance(base) })
-        for (bmp in variants) {
-            val lines = OcrEngine.recognize(bmp)
-            if (com.startinsnow.healthtracker.BuildConfig.DEBUG) android.util.Log.d("PhotoOcr", "${bmp.width}x${bmp.height} lines=" + lines.joinToString(" | ") { "'${it.text}'(${it.height})" })
-            // 液晶七段數字一般文字辨識讀不出來：以辨識到的最大字（通常是數字的一部分）為線索，只看螢幕數字那一小塊
-            // 位置線索可能來自增強對比後的影像，但數字一律從原影像（未增強）讀：增強後的灰階分布會讓七段判讀失準
-            val seg = withContext(Dispatchers.Default) { digitSearchCandidate ?: sevenSegment(base, lines) }
-            val found = (listOfNotNull(seg) + GlucoseOcrParser.candidates(lines)).distinctBy { it.value }
-            if (found.isNotEmpty()) return found
-        }
-        return emptyList()
     }
 
     /**

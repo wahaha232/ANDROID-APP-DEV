@@ -100,35 +100,41 @@ fun AddRecordDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
-    var type by remember { mutableStateOf(existing?.type ?: initialType ?: RecordType.WEIGHT) }
-    var v by remember { mutableStateOf(existing?.let { formatValue(it.value) } ?: "") }
-    var v2 by remember { mutableStateOf(existing?.value2?.let { formatValue(it) } ?: "") }
-    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var type by rememberSaveable { mutableStateOf(existing?.type ?: initialType ?: RecordType.WEIGHT) }
+    var v by rememberSaveable { mutableStateOf(existing?.let { formatValue(it.value) } ?: "") }
+    var v2 by rememberSaveable { mutableStateOf(existing?.value2?.let { formatValue(it) } ?: "") }
+    var note by rememberSaveable { mutableStateOf(existing?.note ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
-    var measuredAt by remember { mutableLongStateOf(existing?.measuredAt ?: System.currentTimeMillis()) }
+    var measuredAt by rememberSaveable { mutableLongStateOf(existing?.measuredAt ?: System.currentTimeMillis()) }
     var showDate by remember { mutableStateOf(false) }
-    var ctx by remember { mutableStateOf(existing?.context) }
+    var ctx by rememberSaveable { mutableStateOf(existing?.context) }
     var showTime by remember { mutableStateOf(false) }
 
     // 目前掛在這筆紀錄上的照片（存檔後才算數；取消或換類型就刪掉）。
     var photoPath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var ocr by remember { mutableStateOf<OcrState>(OcrState.Idle) }
+    var ocrJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var photoTimeUsed by remember { mutableStateOf(false) }
     var showZoom by remember { mutableStateOf(false) }
 
     fun discardPhoto() {
-        PhotoStore.delete(photoPath)
+        ocrJob?.cancel()
+        ocrJob = null
+        val old = photoPath
         photoPath = null
         ocr = OcrState.Idle
         photoTimeUsed = false
+        if (old != null) scope.launch(Dispatchers.IO) { PhotoStore.delete(old) }
     }
 
     fun recognize(file: File) {
-        PhotoStore.delete(photoPath)
+        ocrJob?.cancel()
+        val old = photoPath
         photoPath = file.absolutePath
         ocr = OcrState.Running
-        scope.launch {
+        ocrJob = scope.launch {
+            if (old != null) withContext(Dispatchers.IO) { PhotoStore.delete(old) }
             ocr = try {
                 val taken = withContext(Dispatchers.IO) { PhotoStore.captureTime(file) } // 縮圖會丟掉 EXIF，要先讀
                 if (existing == null && taken != null && taken <= System.currentTimeMillis()) {
@@ -139,6 +145,8 @@ fun AddRecordDialog(
                 val candidates = PhotoOcr.candidates(file)
                 candidates.firstOrNull()?.let { v = formatValue(it.value) }
                 OcrState.Done(candidates)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 OcrState.Failed("辨識失敗，請對照照片手動輸入")
             }
@@ -148,12 +156,15 @@ fun AddRecordDialog(
     /** 對目前這張照片重新辨識；crop 有值就只辨識放大框出的範圍。時間與其他欄位不動。 */
     fun rerun(crop: PhotoCrop?) {
         val path = photoPath ?: return
+        ocrJob?.cancel()
         ocr = OcrState.Running
-        scope.launch {
+        ocrJob = scope.launch {
             ocr = try {
                 val candidates = PhotoOcr.candidates(File(path), crop)
                 candidates.firstOrNull()?.let { v = formatValue(it.value) }
                 OcrState.Done(candidates)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 OcrState.Failed("辨識失敗，請對照照片手動輸入")
             }
@@ -405,6 +416,10 @@ private fun PhotoPreview(path: String) {
     val bitmap by produceState<Bitmap?>(initialValue = null, path) {
         value = withContext(Dispatchers.IO) { decodeThumbnail(path, 900) }
     }
+    androidx.compose.runtime.DisposableEffect(bitmap) {
+        val bmp = bitmap
+        onDispose { if (bmp != null && !bmp.isRecycled) bmp.recycle() }
+    }
     bitmap?.let {
         Image(
             bitmap = it.asImageBitmap(),
@@ -419,6 +434,7 @@ private fun PhotoPreview(path: String) {
 internal fun decodeThumbnail(path: String, maxSide: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
     val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
@@ -426,14 +442,18 @@ internal fun decodeThumbnail(path: String, maxSide: Int): Bitmap? {
 }
 
 private fun rotateByExif(path: String, bmp: Bitmap): Bitmap {
-    val degrees = when (androidx.exifinterface.media.ExifInterface(path)
-        .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
-        androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-        androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-        androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-        else -> 0f
-    }
+    val degrees = runCatching {
+        when (androidx.exifinterface.media.ExifInterface(path)
+            .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    }.getOrDefault(0f)
     if (degrees == 0f) return bmp
     val m = android.graphics.Matrix().apply { postRotate(degrees) }
-    return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+    val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+    if (rotated !== bmp) bmp.recycle()
+    return rotated
 }

@@ -18,22 +18,24 @@ object OcrEngine {
 
     private suspend fun process(image: InputImage): List<OcrLine> {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        return try {
-            suspendCancellableCoroutine { cont ->
-                recognizer.process(image)
-                    .addOnSuccessListener { result ->
-                        val lines = result.textBlocks.flatMap { it.lines }.map { l ->
-                            OcrLine(
-                                l.text, l.boundingBox?.height() ?: 0,
-                                l.boundingBox?.left ?: 0, l.boundingBox?.top ?: 0, l.boundingBox?.right ?: 0, l.boundingBox?.bottom ?: 0,
-                            )
-                        }
-                        cont.resume(lines)
+        return suspendCancellableCoroutine { cont ->
+            recognizer.process(image)
+                .addOnSuccessListener { result ->
+                    if (!cont.isActive) return@addOnSuccessListener
+                    val lines = result.textBlocks.flatMap { it.lines }.map { l ->
+                        OcrLine(
+                            l.text, l.boundingBox?.height() ?: 0,
+                            l.boundingBox?.left ?: 0, l.boundingBox?.top ?: 0, l.boundingBox?.right ?: 0, l.boundingBox?.bottom ?: 0,
+                        )
                     }
-                    .addOnFailureListener { cont.resumeWithException(it) }
-            }
-        } finally {
-            recognizer.close()
+                    cont.resume(lines)
+                }
+                .addOnFailureListener {
+                    if (cont.isActive) cont.resumeWithException(it)
+                }
+                .addOnCompleteListener {
+                    recognizer.close()
+                }
         }
     }
 }

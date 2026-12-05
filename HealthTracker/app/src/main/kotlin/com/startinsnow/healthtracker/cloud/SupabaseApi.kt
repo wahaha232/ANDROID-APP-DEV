@@ -66,7 +66,7 @@ class SupabaseApi(
         val url = base.newBuilder().addPathSegments("auth/v1/token").addQueryParameter("grant_type", grantType).build()
         val req = Request.Builder().url(url).header("apikey", anonKey)
             .post(body.toRequestBody(jsonType)).build()
-        execute(req).use { resp ->
+        return execute(req) { resp ->
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 // GoTrue 登入或續期失敗多半是 400（密碼錯誤、refresh token 失效）。
@@ -76,7 +76,7 @@ class SupabaseApi(
                 throw serverError(resp.code, text)
             }
             val t = json.decodeFromString(TokenResponse.serializer(), text)
-            return Session(t.accessToken, t.refreshToken, clock() + t.expiresIn * 1000, t.user.id, t.user.email)
+            Session(t.accessToken, t.refreshToken, clock() + t.expiresIn * 1000, t.user.id, t.user.email)
         }
     }
 
@@ -92,7 +92,7 @@ class SupabaseApi(
                 .apply { cursor?.let { addEncodedQueryParameter("synced_at", "gte." + URLEncoder.encode(it, "UTF-8")) } }
                 .build()
             val req = authed(Request.Builder().url(url), accessToken).get().build()
-            val page = execute(req).use { resp ->
+            val page = execute(req) { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw httpError(resp.code, text)
                 json.decodeFromString(ListSerializer(RemoteRecord.serializer()), text)
@@ -120,7 +120,7 @@ class SupabaseApi(
         val req = authed(Request.Builder().url(url), accessToken)
             .header("Prefer", "resolution=merge-duplicates,return=minimal")
             .post(body.toRequestBody(jsonType)).build()
-        execute(req).use { resp ->
+        execute(req) { resp ->
             if (!resp.isSuccessful) throw httpError(resp.code, resp.body?.string().orEmpty())
         }
     }
@@ -129,14 +129,14 @@ class SupabaseApi(
         val req = authed(Request.Builder().url(objectUrl(objectPath)), accessToken)
             .header("x-upsert", "true")
             .post(bytes.toRequestBody("image/jpeg".toMediaType())).build()
-        execute(req).use { resp ->
+        execute(req) { resp ->
             if (!resp.isSuccessful) throw httpError(resp.code, resp.body?.string().orEmpty())
         }
     }
 
     override suspend fun deletePhoto(accessToken: String, objectPath: String) {
         val req = authed(Request.Builder().url(objectUrl(objectPath)), accessToken).delete().build()
-        execute(req).use { resp ->
+        execute(req) { resp ->
             // 照片本來就不存在也算成功。
             if (!resp.isSuccessful && resp.code != 404) throw httpError(resp.code, resp.body?.string().orEmpty())
         }
@@ -145,11 +145,11 @@ class SupabaseApi(
     override suspend fun downloadPhoto(accessToken: String, objectPath: String): ByteArray? {
         val url = base.newBuilder().addPathSegments("storage/v1/object/authenticated/$BUCKET/$objectPath").build()
         val req = authed(Request.Builder().url(url), accessToken).get().build()
-        return execute(req).use { resp ->
+        return execute(req) { resp ->
             when {
                 resp.code == 404 || resp.code == 400 -> null // Storage 對不存在的物件可能回 400 或 404
                 !resp.isSuccessful -> throw httpError(resp.code, resp.body?.string().orEmpty())
-                else -> withContext(Dispatchers.IO) { resp.body?.bytes() }
+                else -> resp.body?.bytes()
             }
         }
     }
@@ -160,9 +160,10 @@ class SupabaseApi(
     private fun authed(b: Request.Builder, accessToken: String): Request.Builder =
         b.header("apikey", anonKey).header("Authorization", "Bearer $accessToken")
 
-    private suspend fun execute(req: Request): Response = withContext(Dispatchers.IO) {
+    /** 連線與回應內容讀取全程在 IO 執行緒並統一轉換 IOException，避免主執行緒讀 body 拋出 NetworkOnMainThreadException。 */
+    private suspend fun <T> execute(req: Request, block: (Response) -> T): T = withContext(Dispatchers.IO) {
         try {
-            client.newCall(req).execute()
+            client.newCall(req).execute().use(block)
         } catch (e: IOException) {
             throw CloudException(CloudErrorKind.NETWORK, "無法連線到雲端，請檢查網路後再試")
         }
@@ -186,10 +187,14 @@ class SupabaseApi(
         private const val PAGE_SIZE = 500
         private const val MAX_PAGES = 20
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .build()
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(60, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun defaultClient(): OkHttpClient = sharedClient
     }
 }

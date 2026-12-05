@@ -12,6 +12,7 @@ object DigitSearch {
 
     /** gray：0..255 灰階，w×h。回傳數字字串（2～3 位，且是合理血糖值）；讀不到回傳 null。 */
     fun search(gray: IntArray, w: Int, h: Int): String? {
+        if (w < 2 || h < 2 || gray.size < w * h) return null
         val scale = WORK_SIDE.toDouble() / max(w, h)
         val w9 = max(1, (w * scale).toInt())
         val h9 = max(1, (h * scale).toInt())

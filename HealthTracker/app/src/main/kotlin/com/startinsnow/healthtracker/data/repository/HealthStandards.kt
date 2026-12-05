@@ -55,11 +55,12 @@ object HealthStandards {
         }
         val who = "WHO：18.5–25 正常、25–30 過重、≥30 肥胖"
         val older = if (age != null && age >= 65) "；65 歲以上可與醫師討論較寬鬆範圍" else ""
+        val b = fmt(bmi)
         return when {
-            bmi < 18.5 -> Assessment("過瘦", "BMI $bmi < 18.5（衛福部成人標準；$who）$older", Severity.LOW)
-            bmi < 24.0 -> Assessment("正常", "BMI $bmi 在 18.5–24 正常範圍（衛福部；$who）$older", Severity.NORMAL)
-            bmi < 27.0 -> Assessment("過重", "BMI $bmi 在 24–27 過重範圍（衛福部；$who）$older", Severity.HIGH)
-            else -> Assessment("肥胖", "BMI $bmi ≥ 27（衛福部；$who）$older", Severity.HIGH)
+            bmi < 18.5 -> Assessment("過瘦", "BMI $b < 18.5（衛福部成人標準；$who）$older", Severity.LOW)
+            bmi < 24.0 -> Assessment("正常", "BMI $b 在 18.5–24 正常範圍（衛福部；$who）$older", Severity.NORMAL)
+            bmi < 27.0 -> Assessment("過重", "BMI $b 在 24–27 過重範圍（衛福部；$who）$older", Severity.HIGH)
+            else -> Assessment("肥胖", "BMI $b ≥ 27（衛福部；$who）$older", Severity.HIGH)
         }
     }
 

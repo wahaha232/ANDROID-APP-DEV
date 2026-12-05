@@ -11,7 +11,12 @@ import com.startinsnow.healthtracker.data.db.HealthRecord
 import com.startinsnow.healthtracker.data.db.HealthRecordDao
 import kotlinx.coroutines.flow.first
 
-private val Context.cloudStore: DataStore<Preferences> by preferencesDataStore(name = "cloud_session")
+private val Context.cloudStore: DataStore<Preferences> by preferencesDataStore(
+    name = "cloud_session",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {
+        androidx.datastore.preferences.core.emptyPreferences()
+    },
+)
 
 /**
  * 登入憑證放在 App 私有的 DataStore（不進系統備份、不進版控）。

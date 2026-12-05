@@ -68,26 +68,44 @@ object PhotoStore {
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
         val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: return false
-        val degrees = when (ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-        val (tw, th) = scaledSize(decoded.width, decoded.height, maxSide)
-        var bmp: Bitmap = if (tw != decoded.width || th != decoded.height) Bitmap.createScaledBitmap(decoded, tw, th, true) else decoded
-        if (degrees != 0f) {
-            bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(degrees) }, true)
-        }
+        var bmp: Bitmap = decoded
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
-        return if (tmp.length() > 0) {
-            tmp.copyTo(file, overwrite = true)
-            tmp.delete()
-            true
-        } else {
+        return try {
+            val degrees = runCatching {
+                when (ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            }.getOrDefault(0f)
+            val (tw, th) = scaledSize(decoded.width, decoded.height, maxSide)
+            if (tw != decoded.width || th != decoded.height) {
+                val scaled = Bitmap.createScaledBitmap(decoded, tw, th, true)
+                if (scaled !== decoded) decoded.recycle()
+                bmp = scaled
+            }
+            if (degrees != 0f) {
+                val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(degrees) }, true)
+                if (rotated !== bmp) bmp.recycle()
+                bmp = rotated
+            }
+            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+            if (tmp.length() > 0) {
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
+                true
+            } else {
+                tmp.delete()
+                false
+            }
+        } catch (_: Exception) {
             tmp.delete()
             false
+        } finally {
+            if (!bmp.isRecycled) bmp.recycle()
         }
     }
 

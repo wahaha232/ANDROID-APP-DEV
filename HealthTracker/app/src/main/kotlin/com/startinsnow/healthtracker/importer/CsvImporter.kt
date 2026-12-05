@@ -127,7 +127,7 @@ object CsvImporter {
 
     private fun padDate(s: String): String {
         val p = s.split('-')
-        return if (p.size == 3) "%s-%02d-%02d".format(p[0], p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0) else s
+        return if (p.size == 3) "%s-%02d-%02d".format(java.util.Locale.ROOT, p[0], p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0) else s
     }
 
     /** 最小可用的 CSV 切列：支援雙引號、引號內逗號與換行、"" 轉義。 */
@@ -143,7 +143,8 @@ object CsvImporter {
             val c = text[i]
             when {
                 inQuotes && c == '"' && i + 1 < text.length && text[i + 1] == '"' -> { sb.append('"'); i++ }
-                c == '"' -> inQuotes = !inQuotes
+                inQuotes && c == '"' -> inQuotes = false
+                !inQuotes && c == '"' && sb.isEmpty() -> inQuotes = true
                 !inQuotes && c == ',' -> endCell()
                 !inQuotes && c == '\n' -> endRow()
                 !inQuotes && c == '\r' -> {}

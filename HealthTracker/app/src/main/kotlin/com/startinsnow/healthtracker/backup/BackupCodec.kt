@@ -8,6 +8,7 @@ import com.startinsnow.healthtracker.data.db.SyncState
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.AEADBadTagException
@@ -70,8 +71,9 @@ object BackupCodec {
         context = r.context?.name,
     )
 
-    /** 未知的類型／來源（來自較新版本）回傳 null，由呼叫端略過。 */
+    /** 未知的類型／來源（來自較新版本）或非有限數值回傳 null，由呼叫端略過。 */
     fun toHealthRecord(b: BackupRecord): HealthRecord? {
+        if (!b.value.isFinite() || (b.value2 != null && !b.value2.isFinite())) return null
         val type = RecordType.entries.firstOrNull { it.name == b.type } ?: return null
         val source = RecordSource.entries.firstOrNull { it.name == b.source } ?: RecordSource.IMPORT
         return HealthRecord(
@@ -115,11 +117,14 @@ object BackupCodec {
             val salt = b64.decode(env.salt ?: throw BackupException("備份檔格式不完整"))
             val iv = b64.decode(env.iv ?: throw BackupException("備份檔格式不完整"))
             val data = b64.decode(env.data ?: throw BackupException("備份檔格式不完整"))
+            if (salt.isEmpty() || iv.size != 12 || data.isEmpty()) throw BackupException("備份檔已損毀")
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, deriveKey(password, salt, iterations), GCMParameterSpec(128, iv))
             return json.decodeFromString(listSerializer, String(cipher.doFinal(data), Charsets.UTF_8))
         } catch (e: AEADBadTagException) {
             throw BackupException("密碼錯誤，或備份檔已損毀")
+        } catch (e: GeneralSecurityException) {
+            throw BackupException("備份檔已損毀")
         } catch (e: IllegalArgumentException) {
             throw BackupException("備份檔已損毀")
         }

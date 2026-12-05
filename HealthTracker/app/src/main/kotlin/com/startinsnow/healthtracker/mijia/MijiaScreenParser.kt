@@ -204,7 +204,8 @@ object MijiaScreenParser {
         val int = texts.filter {
             intRe.matches(it.text) && it.top < dec.bottom && it.bottom > dec.top && it.left < dec.left
         }.maxByOrNull { it.height } ?: return null
-        val value = (int.text + dec.text).toDoubleOrNull() ?: return null
+        val intDigits = int.text.takeWhile { it.isDigit() }
+        val value = (intDigits + dec.text).toDoubleOrNull() ?: return null
         return int to value
     }
 
@@ -312,8 +313,8 @@ object MijiaScreenParser {
         Regex("""^(上午|早上|凌晨|下午|晚上|中午)\s*(\d{1,2}):(\d{2})$""").matchEntire(t)?.let { m ->
             val (h, mi) = m.groupValues.drop(2).map { it.toInt() }
             val hh = when (m.groupValues[1]) {
-                "下午", "晚上" -> if (h == 12) 12 else h + 12
-                "中午" -> 12
+                "下午", "晚上" -> if (h in 1..11) h + 12 else h
+                "中午" -> if (h == 12) 12 else h
                 else -> if (h == 12) 0 else h
             }
             return todayMillis(hh, mi, zone, now)
@@ -323,7 +324,7 @@ object MijiaScreenParser {
             val mi = m.groupValues[2].toInt()
             val sec = m.groupValues.getOrNull(3)?.toIntOrNull() ?: 0
             val ampm = m.groupValues.getOrNull(4).orEmpty().uppercase()
-            if (ampm == "PM" && h != 12) h += 12
+            if (ampm == "PM" && h in 1..11) h += 12
             if (ampm == "AM" && h == 12) h = 0
             return todayMillis(h, mi, zone, now, sec)
         }

@@ -7,8 +7,11 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.startinsnow.healthtracker.cloud.CloudErrorKind
 import com.startinsnow.healthtracker.cloud.CloudException
+import com.startinsnow.healthtracker.cloud.SupabaseApi
 import com.startinsnow.healthtracker.cloud.SyncEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -71,8 +74,8 @@ class AppUpdater(
     private val engine: SyncEngine,
     private val baseUrl: String,
     private val anonKey: String,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build(),
+    private val client: OkHttpClient = SupabaseApi.defaultClient().newBuilder()
+        .readTimeout(60, TimeUnit.SECONDS).build(),
 ) {
     private fun objectRequest(token: String, name: String) = Request.Builder()
         .url("${baseUrl.trim().trimEnd('/')}/storage/v1/object/authenticated/$BUCKET/$name")
@@ -97,39 +100,50 @@ class AppUpdater(
         }
     }
 
-    /** 下載 APK 到 dest，邊下載邊回報進度；完成後驗證 SHA-256，不吻合就刪檔並丟出錯誤。 */
+    /** 下載 APK 到暫存檔，邊下載邊回報進度；完成後驗證 SHA-256 再原子替換為 dest，避免中斷留下破損檔。 */
     suspend fun download(info: UpdateInfo, dest: File, onProgress: (done: Long, total: Long) -> Unit) {
         if (!UpdateLogic.isSafeApkName(info.apk)) throw CloudException(CloudErrorKind.SERVER, "雲端的版本資訊不安全，已中止")
-        engine.withSession { s ->
-            withContext(Dispatchers.IO) {
-                try {
+        downloadLock.withLock {
+            engine.withSession { s ->
+                withContext(Dispatchers.IO) {
                     dest.parentFile?.mkdirs()
-                    client.newCall(objectRequest(s.accessToken, info.apk)).execute().use { r ->
-                        if (r.code == 401) throw CloudException(CloudErrorKind.UNAUTHORIZED, "登入已過期", 401)
-                        if (!r.isSuccessful) throw CloudException(CloudErrorKind.SERVER, "下載失敗（HTTP ${r.code}）", r.code)
-                        val body = r.body ?: throw CloudException(CloudErrorKind.SERVER, "下載內容是空的")
-                        val total = body.contentLength().takeIf { it > 0 } ?: info.size
-                        var done = 0L
-                        body.byteStream().use { input ->
-                            dest.outputStream().use { out ->
-                                val buf = ByteArray(64 * 1024)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    out.write(buf, 0, n)
-                                    done += n
-                                    onProgress(done, total)
+                    val part = File(dest.parentFile, "${dest.name}.part")
+                    try {
+                        client.newCall(objectRequest(s.accessToken, info.apk)).execute().use { r ->
+                            if (r.code == 401) throw CloudException(CloudErrorKind.UNAUTHORIZED, "登入已過期", 401)
+                            if (!r.isSuccessful) throw CloudException(CloudErrorKind.SERVER, "下載失敗（HTTP ${r.code}）", r.code)
+                            val body = r.body ?: throw CloudException(CloudErrorKind.SERVER, "下載內容是空的")
+                            val total = body.contentLength().takeIf { it > 0 } ?: info.size
+                            var done = 0L
+                            body.byteStream().use { input ->
+                                part.outputStream().use { out ->
+                                    val buf = ByteArray(64 * 1024)
+                                    while (true) {
+                                        val n = input.read(buf)
+                                        if (n < 0) break
+                                        out.write(buf, 0, n)
+                                        done += n
+                                        onProgress(done, total)
+                                    }
                                 }
                             }
                         }
+                        if (UpdateLogic.sha256Hex(part) != info.sha256.lowercase()) {
+                            part.delete()
+                            throw CloudException(CloudErrorKind.SERVER, "檔案檢查碼不符，已丟棄下載的檔案")
+                        }
+                        if (dest.exists()) dest.delete()
+                        if (!part.renameTo(dest)) {
+                            part.copyTo(dest, overwrite = true)
+                            part.delete()
+                        }
+                    } catch (e: IOException) {
+                        part.delete()
+                        throw CloudException(CloudErrorKind.NETWORK, "下載中斷，請檢查網路後再試")
+                    } catch (t: Throwable) {
+                        part.delete()
+                        throw t
                     }
-                } catch (e: IOException) {
-                    dest.delete()
-                    throw CloudException(CloudErrorKind.NETWORK, "下載中斷，請檢查網路後再試")
-                }
-                if (UpdateLogic.sha256Hex(dest) != info.sha256.lowercase()) {
-                    dest.delete()
-                    throw CloudException(CloudErrorKind.SERVER, "檔案檢查碼不符，已丟棄下載的檔案")
                 }
             }
         }
@@ -137,6 +151,7 @@ class AppUpdater(
 
     companion object {
         const val BUCKET = "app-updates"
+        private val downloadLock = Mutex()
 
         fun apkFile(context: Context) = File(File(context.cacheDir, "updates"), "update.apk")
 
