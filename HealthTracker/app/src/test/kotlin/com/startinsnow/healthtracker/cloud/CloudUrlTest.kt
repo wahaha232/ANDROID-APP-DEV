@@ -53,5 +53,9 @@ class CloudUrlTest {
 
     @Test fun keepsPlainBaseAndTrimsWhitespace() {
         assertEquals("https://abc.supabase.co", normalizeSupabaseUrl(" https://abc.supabase.co "))
+        assertEquals("https://abc.supabase.co", normalizeSupabaseUrl("Https://ABC.supabase.co/rest/v1/"))
+        assertEquals("https://abc.supabase.co", normalizeSupabaseUrl("abc.supabase.co/rest/v1/"))
+        assertEquals("https://abc.supabase.co", normalizeSupabaseUrl("\u200Bhttps://abc.supabase.co/rest/v1/\n"))
+        assertTrue(isSupabaseUrl(normalizeSupabaseUrl("Https://uwhmvfeizkqqxdfdouro.supabase.co/rest/v1/")))
     }
 }

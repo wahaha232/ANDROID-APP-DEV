@@ -52,9 +52,12 @@ class CloudSync(context: Context, private val dao: HealthRecordDao) {
     /** 儲存使用者輸入的雲端設定；回傳錯誤訊息，成功回傳 null。 */
     fun configure(url: String, anonKey: String): String? {
         val u = normalizeSupabaseUrl(url)
-        val k = anonKey.trim()
-        if (!isSupabaseUrl(u)) return "網址格式應為 https://xxxx.supabase.co"
+        val k = sanitizeKey(anonKey)
+        if (!isSupabaseUrl(u)) return "網址格式應為 https://xxxx.supabase.co（實際讀到：$u）"
         if (k.length < 30) return "anon 金鑰格式不正確（請貼上 Supabase 的 anon public key）"
+        if (k.any { it.isWhitespace() || it.code < 0x20 || it.code > 0x7E }) {
+            return "anon 金鑰含有無效字元或換行，請重新複製貼上"
+        }
         anonKeyProblem(k)?.let { return it }
         val prevUrl = readUrl()
         prefs.edit().putString(KEY_URL, u).putString(KEY_KEY, k).apply()
@@ -119,16 +122,20 @@ class CloudSync(context: Context, private val dao: HealthRecordDao) {
 internal fun isSupabaseUrl(url: String): Boolean {
     val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
     val host = uri.host?.lowercase() ?: return false
-    return uri.scheme == "https" && uri.userInfo == null && host.endsWith(".supabase.co") && host.length > ".supabase.co".length &&
+    return uri.scheme.equals("https", ignoreCase = true) && uri.userInfo == null &&
+        host.endsWith(".supabase.co") && host.length > ".supabase.co".length &&
         host.removeSuffix(".supabase.co").all { it.isLetterOrDigit() || it == '-' }
 }
+
+private fun sanitizeKey(input: String): String =
+    input.replace(Regex("[\\u200B-\\u200D\\uFEFF\\u00A0\\r\\n]"), "").trim()
 
 /**
  * 擋掉不該放進 App 的金鑰：secret／service_role 能繞過資料保護，只准用 anon（publishable）公開金鑰。
  * 回傳錯誤訊息；沒問題回傳 null。JWT 格式的金鑰會解碼看 role 欄位。
  */
 internal fun anonKeyProblem(key: String): String? {
-    val k = key.trim()
+    val k = sanitizeKey(key)
     if (k.startsWith("sb_secret_")) return "這是 secret 金鑰，絕不能放在 App 裡；請改貼 anon／publishable 公開金鑰"
     val parts = k.split('.')
     if (parts.size == 3) {
@@ -143,17 +150,25 @@ internal fun anonKeyProblem(key: String): String? {
 
 /**
  * 只保留 Supabase 專案根網址。
- * 使用者常直接貼上 REST 端點（https://xxx.supabase.co/rest/v1）或後面帶其他路徑；
- * 程式原本又會自己接 /rest/v1，結果變成 /rest/v1/rest/v1 而 404。這裡統一取出 scheme + host。
+ * 使用者常直接貼上 REST 端點（https://xxx.supabase.co/rest/v1/）、帶空白／零寬字元、大寫 Https 或省略 https://；
+ * 這裡統一清理並取出 https://<host>。
  */
 internal fun normalizeSupabaseUrl(input: String): String {
-    val trimmed = input.trim()
-    val uri = runCatching { java.net.URI(trimmed) }.getOrNull()
-    if (uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank()) {
-        return "https://${uri.host}"
+    val cleaned = input.replace(Regex("[\\u200B-\\u200D\\uFEFF\\u00A0\\s]+"), "")
+    val withScheme = if (!cleaned.contains("://") && cleaned.contains(".supabase.co", ignoreCase = true)) {
+        "https://$cleaned"
+    } else {
+        cleaned
     }
-    // 沒有 scheme 或 URI 解析失敗時，至少去掉常見的 API 後綴與結尾斜線
-    return trimmed
+    val uri = runCatching { java.net.URI(withScheme) }.getOrNull()
+    if (uri != null && uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+        return "https://${uri.host.lowercase()}"
+    }
+    // URI 解析失敗時，嘗試直接抓出 https://<host>.supabase.co
+    Regex("""(?i)https://([a-z0-9-]+\.supabase\.co)""").find(withScheme)?.let { m ->
+        return "https://${m.groupValues[1].lowercase()}"
+    }
+    return withScheme
         .trimEnd('/')
         .replace(Regex("(?i)/(rest|auth|storage)/v1$"), "")
         .trimEnd('/')

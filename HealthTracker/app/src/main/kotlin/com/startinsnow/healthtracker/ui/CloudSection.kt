@@ -39,36 +39,60 @@ import java.util.Locale
 @Composable
 fun CloudSection(cloud: CloudSync) {
     val engine = cloud.engine
+    var editingConfig by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider()
         Text("雲端同步", style = MaterialTheme.typography.titleLarge)
-        if (engine == null) {
+        if (engine == null || editingConfig) {
             Text(
-                "尚未設定雲端。可直接在這裡輸入 Supabase 專案網址與 anon 公開金鑰（只存在這支手機）。",
+                "輸入 Supabase 專案網址（直接貼上含 /rest/v1/ 的網址也會自動整理）與 anon 公開金鑰（只存在這支手機）。",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            var url by remember { mutableStateOf("") }
-            var anon by remember { mutableStateOf("") }
+            var url by remember(editingConfig) { mutableStateOf(cloud.configuredUrl().orEmpty()) }
+            var anon by remember(editingConfig) { mutableStateOf(cloud.configuredAnonKey().orEmpty()) }
             var err by remember { mutableStateOf<String?>(null) }
             OutlinedTextField(
-                url, { url = it }, label = { Text("Supabase 專案網址（https://xxxx.supabase.co）") },
+                url, { url = it; err = null }, label = { Text("Supabase 專案網址（https://xxxx.supabase.co）") },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
             )
+            val normalizedPreview = remember(url) {
+                com.startinsnow.healthtracker.cloud.normalizeSupabaseUrl(url)
+            }
+            if (url.isNotBlank() && normalizedPreview != url.trim() && com.startinsnow.healthtracker.cloud.isSupabaseUrl(normalizedPreview)) {
+                Text(
+                    "將自動整理為：$normalizedPreview",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             OutlinedTextField(
-                anon, { anon = it }, label = { Text("anon public key") }, singleLine = true,
+                anon, { anon = it; err = null }, label = { Text("anon public key") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Button(enabled = url.isNotBlank() && anon.isNotBlank(), onClick = { err = cloud.configure(url, anon) }) {
-                Text("儲存雲端設定")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = url.isNotBlank() && anon.isNotBlank(), onClick = {
+                    val problem = cloud.configure(url, anon)
+                    err = problem
+                    if (problem == null) editingConfig = false
+                }) {
+                    Text("儲存雲端設定")
+                }
+                if (engine != null) {
+                    OutlinedButton(onClick = { editingConfig = false }) { Text("取消") }
+                }
             }
-            err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Text(
                 "也可以在建置時於 local.properties 設定 supabase.url／supabase.anonKey。切勿使用 service_role 金鑰。",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@Column
+        }
+
+        cloud.configuredUrl()?.let { u ->
+            Text("專案網址：$u", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         val scope = rememberCoroutineScope()
@@ -133,6 +157,12 @@ fun CloudSection(cloud: CloudSync) {
                     }
                 }
             }) { Text(if (busy) "登入中…" else "登入") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { editingConfig = true }) { Text("修改專案網址／金鑰") }
+                if (cloud.hasRuntimeConfig()) {
+                    TextButton(onClick = { cloud.clearConfig(); message = "已移除 App 內雲端設定" }) { Text("移除設定") }
+                }
+            }
         } else {
             Text("已登入：${current.email ?: current.userId}")
             Text(
