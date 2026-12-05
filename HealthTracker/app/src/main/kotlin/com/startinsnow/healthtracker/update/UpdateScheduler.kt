@@ -129,19 +129,8 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val app = applicationContext as HealthTrackerApp
         if (app.settings.settings.first().updateIntervalHours <= 0) return Result.success()
-        val engine = app.cloud.engine ?: return Result.success()
-        if (engine.currentSession() == null) {
-            UpdateState.setLastCheck(applicationContext, "尚未登入雲端")
-            return Result.success()
-        }
-        // 與手動檢查一致：用「App 內目前的」雲端設定（發佈版通常沒有把網址與金鑰寫進 APK）
-        val baseUrl = app.cloud.configuredUrl()
-        val anonKey = app.cloud.configuredAnonKey()
-        if (baseUrl.isNullOrBlank() || anonKey.isNullOrBlank()) {
-            UpdateState.setLastCheck(applicationContext, "尚未設定雲端網址與金鑰")
-            return Result.success()
-        }
-        val updater = AppUpdater(engine, baseUrl, anonKey)
+        // 直接從 GitHub Release（healthtracker-latest）檢查更新，不需登入雲端同步也能自動取得新版
+        val updater = AppUpdater.githubRelease()
         return try {
             val info = updater.fetchLatest()
             val current = BuildConfig.VERSION_CODE

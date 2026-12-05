@@ -1,11 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 深藍底（取自主圖磚面顏色），與主圖邊緣自然銜接 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- 臨床青綠漸層底色，與 App 主題及總覽 Hero 卡片一致 -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="12"
+                android:startY="8"
+                android:endX="98"
+                android:endY="102"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#0A4A63" />
+                <item android:offset="0.52" android:color="#0E7C8F" />
+                <item android:offset="1.0" android:color="#169AA6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 柔和幾何光暈層次 -->
     <path
-        android:fillColor="#212C9E"
-        android:pathData="M0,0h108v108h-108z" />
+        android:fillColor="#16FFFFFF"
+        android:pathData="M90,18 m-32,0 a32,32 0 1,0 64,0 a32,32 0 1,0 -64,0" />
+    <path
+        android:fillColor="#10FFFFFF"
+        android:pathData="M18,94 m-26,0 a26,26 0 1,0 52,0 a26,26 0 1,0 -52,0" />
 </vector>

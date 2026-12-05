@@ -1,17 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  圖示主圖（使用者提供的 3D 風格圖，D:\Claude\血糖記錄APP\ICON.jpg 裁切後的 ic_launcher_art.png）。
-  自適應圖示畫布 108dp、可見區約中央 72dp：主圖放在 80dp 的方塊內（四周各內縮 14dp），
-  內容（血滴、愛心、剪貼簿）縮在中央 66dp 安全區內，圓形或圓角方形遮罩都不會切到。
+  自適應圖示前景（108dp 畫布，安全區 21..87dp）：
+  純白水滴象徵血糖與日常量測，內嵌珊瑚紅脈動趨勢線，於圓形／方圓形／圓角矩形遮罩下皆清晰置中。
 -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:bottom="14dp"
-        android:left="14dp"
-        android:right="14dp"
-        android:top="14dp">
-        <bitmap
-            android:gravity="fill"
-            android:src="@drawable/ic_launcher_art" />
-    </item>
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 柔和底層投影 -->
+    <path
+        android:fillColor="#2600222E"
+        android:pathData="M54,26.5 C54,26.5 33,49.5 33,64.5 A21,21 0 0 0 75,64.5 C75,49.5 54,26.5 54,26.5 Z" />
+
+    <!-- 主體水滴（純白微漸層） -->
+    <path android:pathData="M54,24 C54,24 33,47 33,62 A21,21 0 0 0 75,62 C75,47 54,24 54,24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="42"
+                android:startY="26"
+                android:endX="66"
+                android:endY="83"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="1.0" android:color="#E6F5F8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 左側微光高光弧線 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.5,51.5 C40.5,56 39.5,60.5 40.2,64.5"
+        android:strokeColor="#80FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+
+    <!-- 珊瑚紅血糖／健康趨勢脈動線 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38.5,63 L46,63 L50.2,52.5 L56.2,71.5 L60.8,61.5 L64.5,63 L69.5,63"
+        android:strokeColor="#E03140"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- 趨勢端點亮點 -->
+    <path
+        android:fillColor="#E03140"
+        android:pathData="M69.5,63 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+</vector>

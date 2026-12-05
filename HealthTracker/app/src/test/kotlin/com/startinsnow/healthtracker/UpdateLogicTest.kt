@@ -1,7 +1,11 @@
 package com.startinsnow.healthtracker
 
+import com.startinsnow.healthtracker.update.AppUpdater
 import com.startinsnow.healthtracker.update.UpdateInfo
 import com.startinsnow.healthtracker.update.UpdateLogic
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -52,6 +56,30 @@ class UpdateLogicTest {
             assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", UpdateLogic.sha256Hex(f))
         } finally {
             f.delete()
+        }
+    }
+
+    @Test fun githubReleaseUpdaterFetchesAndVerifiesWithoutSupabaseLogin() = runBlocking {
+        val server = MockWebServer()
+        val dest = File.createTempFile("ht-gh-", ".apk").apply { delete() }
+        try {
+            server.start()
+            val apkBytes = "fake-apk-payload"
+            val apkSha = File.createTempFile("hash", ".bin").let { tmp ->
+                try { tmp.writeText(apkBytes); UpdateLogic.sha256Hex(tmp) } finally { tmp.delete() }
+            }
+            server.enqueue(MockResponse().setBody("""{"versionCode":999,"versionName":"1.0.999","apk":"healthtracker-1.0.999-arm64.apk","sha256":"$apkSha","size":${apkBytes.length}}"""))
+            server.enqueue(MockResponse().setBody(apkBytes))
+
+            val updater = AppUpdater.githubRelease(baseUrl = server.url("/releases/download/healthtracker-latest").toString())
+            val info = updater.fetchLatest()
+            assertNotNull(info)
+            assertEquals(999, info!!.versionCode)
+            updater.download(info, dest) { _, _ -> }
+            assertEquals(apkBytes, dest.readText())
+        } finally {
+            dest.delete()
+            server.shutdown()
         }
     }
 }

@@ -45,18 +45,8 @@ import kotlinx.coroutines.launch
 fun UpdateSection(cloud: CloudSync, settings: UserSettingsRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val engine = cloud.engine
-    val baseUrl = cloud.configuredUrl()
-    val anonKey = cloud.configuredAnonKey()
-    // 更新器必須用「App 內目前設定」的 Supabase 網址與 anon key，
-    // 不能只用建置時的 BuildConfig（發佈版通常沒有把金鑰寫進 APK）。
-    val updater = remember(engine, baseUrl, anonKey) {
-        if (engine != null && !baseUrl.isNullOrBlank() && !anonKey.isNullOrBlank()) {
-            AppUpdater(engine, baseUrl, anonKey)
-        } else {
-            null
-        }
-    }
+    // 直接讀取 GitHub Release（healthtracker-latest），免登入即可檢查與下載經 SHA-256 驗證的新版 APK
+    val updater = remember { AppUpdater.githubRelease() }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var latest by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -75,7 +65,7 @@ fun UpdateSection(cloud: CloudSync, settings: UserSettingsRepository) {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("App 更新", style = MaterialTheme.typography.titleMedium)
-        Text("從你自己的雲端（需先登入）取得新版，資料會保留。安裝前系統會請你確認。", style = MaterialTheme.typography.bodySmall)
+        Text("直接從 GitHub Release（healthtracker-latest）取得新版並驗證 SHA-256，資料會保留。安裝前系統會請你確認。", style = MaterialTheme.typography.bodySmall)
         Text("自動檢查間隔", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UpdateIntervals.OPTIONS.forEach { h ->
@@ -96,33 +86,24 @@ fun UpdateSection(cloud: CloudSync, settings: UserSettingsRepository) {
         UpdateState.lastCheck(context)?.let { (at, msg) ->
             Text("上次自動檢查：" + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.TAIWAN).format(java.util.Date(at)) + "　" + msg, style = MaterialTheme.typography.bodySmall)
         }
-        if (updater == null) {
-            Text("尚未設定雲端，無法檢查更新。請先到「雲端同步」登入，或輸入 Supabase 網址與 anon key。", style = MaterialTheme.typography.bodySmall)
-            return@Column
-        }
-        Text("更新來源：${baseUrl.orEmpty()}", style = MaterialTheme.typography.bodySmall)
-        Text("雲端需要私人 bucket「app-updates」，內含 latest.json 與 APK；還沒上傳時會顯示「雲端還沒有放新版本」。", style = MaterialTheme.typography.bodySmall)
+        Text("更新來源：GitHub Release（healthtracker-latest）", style = MaterialTheme.typography.bodySmall)
         OutlinedButton(enabled = !busy, onClick = {
             busy = true; message = "檢查中…"; progress = null
             scope.launch {
                 try {
-                    if (engine?.currentSession() == null) {
-                        message = "請先到「雲端同步」登入"
-                    } else {
-                        val info = updater.fetchLatest()
-                        latest = info
-                        val alreadyDownloaded = info != null &&
-                            info.versionCode == UpdateState.downloadedCode(context) &&
-                            AppUpdater.apkFile(context).isFile
-                        downloaded = alreadyDownloaded
-                        message = when {
-                            info == null -> "雲端還沒有放新版本"
-                            UpdateLogic.isNewer(info, BuildConfig.VERSION_CODE) ->
-                                (if (alreadyDownloaded) "新版本 ${info.versionName} 已下載，可直接安裝"
-                                else "有新版本 ${info.versionName}（${info.versionCode}）") +
-                                    info.notes.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
-                            else -> "目前已是最新版（${BuildConfig.VERSION_NAME}）"
-                        }
+                    val info = updater.fetchLatest()
+                    latest = info
+                    val alreadyDownloaded = info != null &&
+                        info.versionCode == UpdateState.downloadedCode(context) &&
+                        AppUpdater.apkFile(context).isFile
+                    downloaded = alreadyDownloaded
+                    message = when {
+                        info == null -> "雲端還沒有放新版本"
+                        UpdateLogic.isNewer(info, BuildConfig.VERSION_CODE) ->
+                            (if (alreadyDownloaded) "新版本 ${info.versionName} 已下載，可直接安裝"
+                            else "有新版本 ${info.versionName}（${info.versionCode}）") +
+                                info.notes.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+                        else -> "目前已是最新版（${BuildConfig.VERSION_NAME}）"
                     }
                 } catch (e: CloudException) {
                     message = e.message

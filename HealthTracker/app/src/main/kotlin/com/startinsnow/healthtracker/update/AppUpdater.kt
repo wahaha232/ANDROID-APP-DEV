@@ -66,26 +66,55 @@ object UpdateLogic {
 }
 
 /**
- * App 內雲端更新：從你自己 Supabase 的私人 bucket「app-updates」讀最新版資訊與 APK（要登入才讀得到）。
+ * App 內雲端更新：支援從 GitHub Release（healthtracker-latest）或私人 Supabase bucket 取得最新版資訊與 APK。
  * 下載後比對 SHA-256，再交給系統安裝程式；Android 只允許用同一把簽章金鑰的 APK 覆蓋更新，
  * 資料不會被清掉。最後一步的安裝確認一定由你在手機上按。
  */
-class AppUpdater(
-    private val engine: SyncEngine,
+class AppUpdater private constructor(
+    private val engine: SyncEngine?,
     private val baseUrl: String,
-    private val anonKey: String,
-    private val client: OkHttpClient = SupabaseApi.defaultClient().newBuilder()
-        .readTimeout(60, TimeUnit.SECONDS).build(),
+    private val anonKey: String?,
+    private val isGitHubRelease: Boolean,
+    private val client: OkHttpClient,
 ) {
-    private fun objectRequest(token: String, name: String) = Request.Builder()
-        .url("${baseUrl.trim().trimEnd('/')}/storage/v1/object/authenticated/$BUCKET/$name")
-        .header("apikey", anonKey).header("Authorization", "Bearer $token").build()
+    constructor(
+        engine: SyncEngine,
+        baseUrl: String,
+        anonKey: String,
+        client: OkHttpClient = SupabaseApi.defaultClient().newBuilder()
+            .readTimeout(60, TimeUnit.SECONDS).build(),
+    ) : this(engine, baseUrl, anonKey, isGitHubRelease = false, client = client)
+
+    private fun objectRequest(token: String?, name: String): Request {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        return if (isGitHubRelease) {
+            Request.Builder()
+                .url("$cleanBase/$name")
+                .header("Accept", "application/octet-stream")
+                .build()
+        } else {
+            Request.Builder()
+                .url("$cleanBase/storage/v1/object/authenticated/$BUCKET/$name")
+                .header("apikey", anonKey.orEmpty())
+                .header("Authorization", "Bearer ${token.orEmpty()}")
+                .build()
+        }
+    }
+
+    private suspend fun <T> withOptionalSession(block: suspend (token: String?) -> T): T {
+        val eng = engine
+        return if (!isGitHubRelease && eng != null) {
+            eng.withSession { s -> block(s.accessToken) }
+        } else {
+            block(null)
+        }
+    }
 
     /** 讀雲端最新版資訊；雲端還沒放版本檔回傳 null。 */
-    suspend fun fetchLatest(): UpdateInfo? = engine.withSession { s ->
+    suspend fun fetchLatest(): UpdateInfo? = withOptionalSession { token ->
         withContext(Dispatchers.IO) {
             try {
-                client.newCall(objectRequest(s.accessToken, "latest.json")).execute().use { r ->
+                client.newCall(objectRequest(token, "latest.json")).execute().use { r ->
                     when {
                         r.code == 404 || r.code == 400 -> null
                         r.code == 401 -> throw CloudException(CloudErrorKind.UNAUTHORIZED, "登入已過期", 401)
@@ -95,7 +124,7 @@ class AppUpdater(
                     }
                 }
             } catch (e: IOException) {
-                throw CloudException(CloudErrorKind.NETWORK, "無法連線到雲端，請檢查網路後再試")
+                throw CloudException(CloudErrorKind.NETWORK, "無法連線到更新伺服器，請檢查網路後再試")
             }
         }
     }
@@ -104,12 +133,12 @@ class AppUpdater(
     suspend fun download(info: UpdateInfo, dest: File, onProgress: (done: Long, total: Long) -> Unit) {
         if (!UpdateLogic.isSafeApkName(info.apk)) throw CloudException(CloudErrorKind.SERVER, "雲端的版本資訊不安全，已中止")
         downloadLock.withLock {
-            engine.withSession { s ->
+            withOptionalSession { token ->
                 withContext(Dispatchers.IO) {
                     dest.parentFile?.mkdirs()
                     val part = File(dest.parentFile, "${dest.name}.part")
                     try {
-                        client.newCall(objectRequest(s.accessToken, info.apk)).execute().use { r ->
+                        client.newCall(objectRequest(token, info.apk)).execute().use { r ->
                             if (r.code == 401) throw CloudException(CloudErrorKind.UNAUTHORIZED, "登入已過期", 401)
                             if (!r.isSuccessful) throw CloudException(CloudErrorKind.SERVER, "下載失敗（HTTP ${r.code}）", r.code)
                             val body = r.body ?: throw CloudException(CloudErrorKind.SERVER, "下載內容是空的")
@@ -151,7 +180,15 @@ class AppUpdater(
 
     companion object {
         const val BUCKET = "app-updates"
+        const val GITHUB_RELEASE_BASE = "https://github.com/wahaha232/ANDROID-APP-DEV/releases/download/healthtracker-latest"
         private val downloadLock = Mutex()
+
+        /** 從 GitHub Release（healthtracker-latest）直接檢查與下載更新，不需登入 Supabase。 */
+        fun githubRelease(
+            baseUrl: String = GITHUB_RELEASE_BASE,
+            client: OkHttpClient = SupabaseApi.defaultClient().newBuilder()
+                .readTimeout(60, TimeUnit.SECONDS).build(),
+        ): AppUpdater = AppUpdater(engine = null, baseUrl = baseUrl, anonKey = null, isGitHubRelease = true, client = client)
 
         fun apkFile(context: Context) = File(File(context.cacheDir, "updates"), "update.apk")
 
