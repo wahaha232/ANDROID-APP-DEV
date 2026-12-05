@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <!-- 不含任何內嵌程式；只允許連到 Supabase。金鑰與網址由使用者在瀏覽器輸入，不寫在檔案裡。 -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
@@ -20,26 +21,42 @@
     <section id="setup" hidden>
       <h2>連線設定</h2>
       <p class="hint">第一次使用：輸入您自己的 Supabase 專案網址與 anon（公開）金鑰。只存在這個瀏覽器，不會上傳到任何地方。切勿使用 service_role 金鑰。</p>
-      <label>專案網址<input id="cfg-url" type="url" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
-      <label>anon 金鑰<input id="cfg-key" type="password" autocomplete="off"></label>
-      <button id="cfg-save" type="button">儲存</button>
+      <form id="setup-form">
+        <div class="field">
+          <label for="cfg-url">專案網址</label>
+          <input id="cfg-url" name="url" type="url" placeholder="https://xxxx.supabase.co" autocomplete="off" spellcheck="false" enterkeyhint="next" required>
+        </div>
+        <div class="field">
+          <label for="cfg-key">anon 金鑰</label>
+          <input id="cfg-key" name="key" type="password" autocomplete="off" spellcheck="false" minlength="20" enterkeyhint="done" required>
+        </div>
+        <button id="cfg-save" type="submit">儲存</button>
+      </form>
       <p id="cfg-msg" class="msg" role="alert"></p>
     </section>
 
     <section id="login" hidden>
       <h2>登入</h2>
-      <label>Email<input id="login-email" type="email" autocomplete="username"></label>
-      <label>密碼<input id="login-pass" type="password" autocomplete="current-password"></label>
-      <button id="login-go" type="button">登入</button>
+      <form id="login-form">
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" spellcheck="false" enterkeyhint="next" required>
+        </div>
+        <div class="field">
+          <label for="login-pass">密碼</label>
+          <input id="login-pass" name="password" type="password" autocomplete="current-password" enterkeyhint="done" required>
+        </div>
+        <button id="login-go" type="submit">登入</button>
+      </form>
       <button id="cfg-reset" type="button" class="link">更換連線設定</button>
       <p id="login-msg" class="msg" role="alert"></p>
     </section>
 
     <section id="records" hidden>
       <div class="toolbar">
-        <div id="type-tabs" class="tabs" role="tablist"></div>
-        <div id="range-tabs" class="tabs" role="tablist"></div>
-        <div id="ctx-tabs" class="tabs" role="tablist" hidden></div>
+        <div id="type-tabs" class="tabs" role="tablist" aria-label="量測類型"></div>
+        <div id="range-tabs" class="tabs" role="tablist" aria-label="時間範圍"></div>
+        <div id="ctx-tabs" class="tabs" role="tablist" aria-label="測量情境" hidden></div>
         <button id="reload" type="button">重新整理</button>
       </div>
       <div id="summary" class="summary"></div>
@@ -55,9 +72,9 @@
         <p class="hint">一次選多張照片：在瀏覽器本機辨識血糖數值（照片不會送到第三方），測量時間依照片的拍攝時間，核對後寫入雲端。辨識可能有誤，請逐列確認。</p>
         <label>選擇照片（最多 60 張）<input id="batch-files" type="file" accept="image/*" multiple></label>
         <p id="batch-msg" class="msg" role="status"></p>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="批次匯入照片清單">
           <table>
-            <thead><tr><th>寫入</th><th>照片</th><th>血糖 mg/dL</th><th>測量時間（台北）</th><th>狀態</th></tr></thead>
+            <thead><tr><th scope="col">寫入</th><th scope="col">照片</th><th scope="col">血糖 mg/dL</th><th scope="col">測量時間（台北）</th><th scope="col">狀態</th></tr></thead>
             <tbody id="batch-rows"></tbody>
           </table>
         </div>
@@ -71,22 +88,24 @@
         <button id="exp-all-xlsx" type="button">Excel（全部類型）</button>
       </div>
       <p id="exp-msg" class="msg" role="status"></p>
-      <div class="table-wrap">
+      <div class="table-wrap records-table-wrap" tabindex="0" role="region" aria-label="健康紀錄列表">
       <table>
-        <thead><tr><th>時間（台北）</th><th>數值</th><th>情境</th><th>來源</th><th>備註</th><th>照片</th></tr></thead>
+        <thead><tr><th scope="col">時間（台北）</th><th scope="col">數值</th><th scope="col">情境</th><th scope="col">來源</th><th scope="col">備註</th><th scope="col">照片</th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
       </div>
     </section>
   </main>
 
-  <div id="photo-modal" hidden>
-    <div class="modal-box" role="dialog" aria-modal="true" aria-label="血糖機照片">
-      <button id="photo-close" type="button">關閉</button>
-      <p id="photo-msg" class="msg"></p>
+  <dialog id="photo-modal" closedby="any" aria-label="血糖機照片">
+    <div class="modal-box">
+      <form method="dialog" class="modal-bar">
+        <button id="photo-close" type="submit" autofocus>關閉</button>
+      </form>
+      <p id="photo-msg" class="msg" role="status"></p>
       <img id="photo-img" alt="血糖機照片" hidden>
     </div>
-  </div>
+  </dialog>
 
   <script type="module" src="app.js"></script>
 </body>

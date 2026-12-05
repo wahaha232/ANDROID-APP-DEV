@@ -1,24 +1,61 @@
 :root {
   color-scheme: light dark;
   font-family: system-ui, "Noto Sans TC", sans-serif;
-  --surface-1: #fcfcfb;
-  --text-primary: #0b0b0b;
-  --text-secondary: #52514e;
-  --text-muted: #6b6a66;
-  --grid: #e4e3df;
-  --s1: #2a78d6; /* 類別色 1：藍 */
-  --s2: #eb6834; /* 類別色 2：橘 */
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --surface-1: #1a1a19;
-    --text-primary: #f0efec;
-    --text-secondary: #c3c2b7;
-    --text-muted: #9a998f;
-    --grid: #2f2f2d;
-    --s1: #3987e5;
-    --s2: #d95926;
+
+  --surface-1-light: #fcfcfb;
+  --surface-1-dark: #1a1a19;
+  --text-primary-light: #0b0b0b;
+  --text-primary-dark: #f0efec;
+  --text-secondary-light: #52514e;
+  --text-secondary-dark: #c3c2b7;
+  --text-muted-light: #6b6a66;
+  --text-muted-dark: #9a998f;
+  --grid-light: #e4e3df;
+  --grid-dark: #2f2f2d;
+  --s1-light: #2a78d6; /* 類別色 1：藍 */
+  --s1-dark: #3987e5;
+  --s2-light: #eb6834; /* 類別色 2：橘 */
+  --s2-dark: #d95926;
+  --accent-light: #2B3AA0;
+  --accent-dark: #5864d6;
+  --error-light: #c0392b;
+  --error-dark: #f28b82;
+
+  --surface-1: var(--surface-1-light);
+  --text-primary: var(--text-primary-light);
+  --text-secondary: var(--text-secondary-light);
+  --text-muted: var(--text-muted-light);
+  --grid: var(--grid-light);
+  --s1: var(--s1-light);
+  --s2: var(--s2-light);
+  --accent: var(--accent-light);
+  --error: var(--error-light);
+
+  @media (prefers-color-scheme: dark) {
+    --surface-1: var(--surface-1-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-secondary: var(--text-secondary-dark);
+    --text-muted: var(--text-muted-dark);
+    --grid: var(--grid-dark);
+    --s1: var(--s1-dark);
+    --s2: var(--s2-dark);
+    --accent: var(--accent-dark);
+    --error: var(--error-dark);
   }
+
+  @supports (color: light-dark(white, black)) {
+    --surface-1: light-dark(var(--surface-1-light), var(--surface-1-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-secondary: light-dark(var(--text-secondary-light), var(--text-secondary-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --grid: light-dark(var(--grid-light), var(--grid-dark));
+    --s1: light-dark(var(--s1-light), var(--s1-dark));
+    --s2: light-dark(var(--s2-light), var(--s2-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --error: light-dark(var(--error-light), var(--error-dark));
+  }
+
+  accent-color: var(--accent);
 }
 body { margin: 0; background: var(--surface-1); color: var(--text-primary); }
 /* 品牌漸層標題列（與 App 圖示的深藍→青綠一致） */
@@ -26,35 +63,94 @@ header { display: flex; justify-content: space-between; align-items: center; pad
 header button { background: #ffffff2e; color: #fff; border: 1px solid #ffffff55; }
 h1 { font-size: 1.2rem; margin: 0; letter-spacing: .5px; }
 main { max-width: 860px; margin: 0 auto; padding: 16px; }
-section { display: grid; gap: 12px; }
+section, form { display: grid; gap: 12px; }
+.field { display: grid; gap: 4px; }
 label { display: grid; gap: 4px; font-size: .9rem; }
 input { padding: 10px; font-size: 1rem; border: 1px solid #8886; border-radius: 8px; background: Field; color: FieldText; }
+input:user-invalid { border-color: var(--error); }
 button { padding: 8px 14px; font-size: .95rem; border-radius: 8px; border: 1px solid #8886; background: ButtonFace; color: ButtonText; cursor: pointer; }
 button.link { border: none; background: none; text-decoration: underline; justify-self: start; padding: 0; }
-button[aria-selected="true"] { background: #2B3AA0; color: #fff; border-color: #2B3AA0; }
-@media (prefers-color-scheme: dark) { button[aria-selected="true"] { background: #5864d6; border-color: #5864d6; } }
+button[role="tab"] { position: relative; flex: none; }
+button[aria-selected="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+button[role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 8px 0; border-block-end: 3px solid currentColor; border-radius: 2px; }
 .hint { font-size: .85rem; opacity: .8; margin: 0; }
 .msg { min-height: 1.2em; margin: 0; font-size: .9rem; }
-.msg.err { color: #c0392b; }
+.msg.err { color: var(--error); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tabs { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; max-inline-size: 100%; scrollbar-width: thin; }
 .summary { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: .9rem; }
-.summary b { font-size: 1.15rem; }
+.summary b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 /* 手機上表格太寬時在容器內橫向捲動，不要把整個頁面撐破 */
 .batch { border: 1px solid #8884; border-radius: 10px; padding: 10px 12px; display: grid; gap: 10px; }
 .batch summary { cursor: pointer; font-weight: 600; }
+.batch::details-content { interpolate-size: allow-keywords; overflow: clip; contain: layout; }
+.batch:not([open])::details-content { block-size: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .batch::details-content {
+    transition-property: block-size, content-visibility, display;
+    transition-duration: 0.25s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
 .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; }
 input.num { width: 5.5em; }
-.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: .9rem; }
+.table-wrap { overflow: auto; max-inline-size: 100%; }
+.records-table-wrap { max-block-size: min(70dvh, 640px); }
+table { width: 100%; min-width: 520px; border-collapse: separate; border-spacing: 0; font-size: .9rem; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #8883; vertical-align: top; }
-td:first-child { white-space: nowrap; }
+thead th { position: sticky; inset-block-start: 0; background: var(--surface-1); z-index: 1; }
+td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 td:nth-child(4) { min-width: 120px; overflow-wrap: anywhere; }
-td.val { font-weight: 600; white-space: nowrap; }
-#photo-modal { position: fixed; inset: 0; background: #000a; display: grid; place-items: center; padding: 16px; }
-#photo-modal[hidden] { display: none; }
-.modal-box { background: var(--surface-1); padding: 12px; border-radius: 12px; max-width: 95vw; max-height: 95vh; overflow: auto; display: grid; gap: 8px; }
-.modal-box img { max-width: 100%; max-height: 75vh; }
+td.val { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#rows tr:nth-child(n+25) { content-visibility: auto; contain-intrinsic-size: auto none auto 38px; }
+
+/* ---- 照片檢視 Dialog ---- */
+#photo-modal {
+  padding: 0;
+  border: 1px solid var(--grid);
+  border-radius: 12px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+  max-inline-size: 95vw;
+  max-block-size: 95dvh;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #photo-modal { transform: scale(0.95); }
+}
+#photo-modal:modal { overscroll-behavior: contain; }
+#photo-modal[open] {
+  opacity: 1;
+  @starting-style { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1);
+    @starting-style { transform: scale(0.95); }
+  }
+}
+#photo-modal::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(0 0 0 / 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+#photo-modal[open]::backdrop {
+  background-color: rgb(0 0 0 / 0.65);
+  @starting-style { background-color: rgb(0 0 0 / 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #photo-modal, #photo-modal::backdrop { transition-duration: 0.1s; }
+}
+.modal-box { padding: 12px; display: grid; gap: 8px; }
+.modal-bar { display: flex; justify-content: flex-end; }
+.modal-box img { max-width: 100%; max-height: 75dvh; }
 [hidden] { display: none !important; }
 
 /* ---- 趨勢圖 ---- */

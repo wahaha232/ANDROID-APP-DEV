@@ -23,7 +23,7 @@ export function niceScale(min, max, count = 5) {
 
 /** 依類型把紀錄（新到舊）整理成「舊到新」的系列。血壓有兩條線。 */
 export function buildSeries(type, records) {
-  const asc = [...records].sort((a, b) => a.measured_at - b.measured_at);
+  const asc = records.toSorted((a, b) => a.measured_at - b.measured_at);
   if (type === 'BLOOD_PRESSURE') {
     return [
       { key: 'sys', label: '收縮壓', points: asc.map((r) => ({ t: r.measured_at, v: r.value, rec: r })) },
@@ -116,7 +116,7 @@ export function renderChart(container, tooltipEl, type, records) {
     s.points.forEach((p, k) => {
       if (showAll || k === s.points.length - 1) svg.append(el('circle', { cx: g.x(p.t), cy: g.yPos(p.v), r: 4, class: `dot ${cls}` }));
     });
-    const last = s.points[s.points.length - 1];
+    const last = s.points.at(-1);
     // 直接標示：只標最後一筆（文字用文字色，色彩由旁邊的線段短鍵承擔）
     svg.append(el('line', { x1: W - MARGIN.right + 6, x2: W - MARGIN.right + 16, y1: g.yPos(last.v), y2: g.yPos(last.v), class: `key ${cls}` }));
     svg.append(el('text', { x: W - MARGIN.right + 20, y: g.yPos(last.v) + 4, class: 'endlabel' }, String(Number.isInteger(last.v) ? last.v : last.v.toFixed(t.digits))));

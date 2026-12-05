@@ -17,7 +17,7 @@ const setMsg = (id, text, isErr = false) => {
   el.classList.toggle('err', isErr);
 };
 
-const state = { type: 'WEIGHT', range: '90', ctx: null, photoUrl: null, loadSeq: 0, photoSeq: 0, opener: null };
+const state = { type: 'WEIGHT', range: '90', ctx: null, photoUrl: null, loadSeq: 0, photoSeq: 0 };
 const MAX_EXPORT_PAGES = 50; // 5 萬筆；超過就明確告知並取消匯出
 
 const loadConfig = () => {
@@ -112,16 +112,34 @@ function route() {
 
 function buildTabs(containerId, items, current, onPick) {
   const box = $(containerId);
-  box.replaceChildren();
-  for (const [key, label] of items) {
+  const buttons = items.map(([key, label]) => {
+    const selected = key === current;
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'tab');
-    b.setAttribute('aria-selected', String(key === current));
+    b.setAttribute('aria-selected', String(selected));
+    b.tabIndex = selected ? 0 : -1;
     b.textContent = label;
-    b.addEventListener('click', () => onPick(key));
-    box.append(b);
-  }
+    b.addEventListener('click', () => {
+      b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      onPick(key);
+    });
+    b.addEventListener('keydown', (e) => {
+      const idx = buttons.indexOf(b);
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (idx + 1) % buttons.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + buttons.length) % buttons.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = buttons.length - 1;
+      if (next >= 0) {
+        e.preventDefault();
+        buttons[next].focus();
+        buttons[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+    return b;
+  });
+  box.replaceChildren(...buttons);
 }
 
 function renderCtxTabs() {
@@ -171,8 +189,7 @@ function renderSummary(records) {
 
 function renderRows(records) {
   const tbody = $('rows');
-  tbody.replaceChildren();
-  for (const r of records) {
+  const rows = records.map((r) => {
     const tr = document.createElement('tr');
     const cell = (text, cls) => {
       const td = document.createElement('td');
@@ -190,8 +207,9 @@ function renderRows(records) {
       photoTd.append(b);
     }
     tr.append(photoTd);
-    tbody.append(tr);
-  }
+    return tr;
+  });
+  tbody.replaceChildren(...rows);
 }
 
 async function loadRecords() {
@@ -276,32 +294,47 @@ async function doExport(format, scope) {
 }
 
 // ---------- 照片 ----------
-function closePhoto() {
+const photoModal = $('photo-modal');
+
+function cleanupPhoto() {
   state.photoSeq++; // 讓還在路上的照片請求失效
   if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
   state.photoUrl = null;
   $('photo-img').removeAttribute('src');
   show('photo-img', false);
-  const wasOpen = !$('photo-modal').hidden;
-  show('photo-modal', false);
-  if (wasOpen && state.opener && document.contains(state.opener)) state.opener.focus(); // 焦點還給原本的按鈕
-  state.opener = null;
+  photoModal.returnValue = '';
+}
+
+function closePhoto() {
+  if (photoModal.open) photoModal.close();
+  else cleanupPhoto();
+}
+
+photoModal.addEventListener('close', cleanupPhoto);
+
+// 舊瀏覽器（不支援 <dialog closedby="any">）的點擊背景關閉備援
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e) => {
+    const r = photoModal.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  photoModal.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+  photoModal.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) photoModal.close(); });
 }
 
 async function openPhoto(path) {
   const seq = ++state.photoSeq;
-  state.opener = document.activeElement;
   if (state.photoUrl) { URL.revokeObjectURL(state.photoUrl); state.photoUrl = null; }
   $('photo-img').removeAttribute('src');
   show('photo-img', false);
-  show('photo-modal', true);
-  $('photo-close').focus();
+  if (!photoModal.open) photoModal.showModal();
   setMsg('photo-msg', '載入照片…');
   try {
     // 用登入憑證抓成 blob 再顯示：照片是私人 bucket，網址本身不含任何可分享的權限。
     const resp = await authed(`/storage/v1/object/authenticated/meter-photos/${path}`);
     const blob = await resp.blob();
-    if (seq !== state.photoSeq || $('photo-modal').hidden) return; // 已關掉或已改開別張，丟掉這份結果
+    if (seq !== state.photoSeq || !photoModal.open) return; // 已關掉或已改開別張，丟掉這份結果
     state.photoUrl = URL.createObjectURL(blob);
     $('photo-img').src = state.photoUrl;
     show('photo-img', true);
@@ -313,7 +346,8 @@ async function openPhoto(path) {
 }
 
 // ---------- 事件 ----------
-$('cfg-save').addEventListener('click', () => {
+$('setup-form').addEventListener('submit', (e) => {
+  e.preventDefault();
   try {
     const url = normalizeBaseUrl($('cfg-url').value, location.hostname);
     const key = $('cfg-key').value.trim();
@@ -331,8 +365,8 @@ $('cfg-save').addEventListener('click', () => {
     $('cfg-key').value = '';
     setMsg('cfg-msg', '');
     route();
-  } catch (e) {
-    setMsg('cfg-msg', e.message, true);
+  } catch (err) {
+    setMsg('cfg-msg', err.message, true);
   }
 });
 
@@ -342,7 +376,8 @@ $('cfg-reset').addEventListener('click', () => {
   route();
 });
 
-$('login-go').addEventListener('click', async () => {
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
   setMsg('login-msg', '登入中…');
   try {
     const s = await tokenRequest('password', { email: $('login-email').value.trim(), password: $('login-pass').value });
@@ -350,20 +385,17 @@ $('login-go').addEventListener('click', async () => {
     $('login-pass').value = '';
     setMsg('login-msg', '');
     route();
-  } catch (e) {
-    setMsg('login-msg', e.message, true);
+  } catch (err) {
+    setMsg('login-msg', err.message, true);
   }
 });
 
-$('login-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('login-go').click(); });
 $('logout').addEventListener('click', () => { saveSession(null); closePhoto(); route(); });
 $('reload').addEventListener('click', loadRecords);
 $('exp-csv').addEventListener('click', () => doExport('csv', 'current'));
 $('exp-xlsx').addEventListener('click', () => doExport('xlsx', 'current'));
 $('exp-all-csv').addEventListener('click', () => doExport('csv', 'all'));
 $('exp-all-xlsx').addEventListener('click', () => doExport('xlsx', 'all'));
-$('photo-close').addEventListener('click', closePhoto);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePhoto(); });
 
 /** 登入憑證（JWT）裡的使用者 id；照片要放在 <user_id>/ 資料夾下。 */
 async function currentUserId() {
