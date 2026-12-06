@@ -8,18 +8,52 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
-  <title>血糖記錄</title>
+  <title>健康記錄</title>
+  <link rel="stylesheet" href="vendor/open-props/open-props.min.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>血糖記錄</h1>
-    <button id="logout" type="button" hidden>登出</button>
+  <!-- Lucide Icons (ISC License) inline SVG symbol sprite：零外部請求、100% 相容嚴格 CSP -->
+  <svg xmlns="http://www.w3.org/2000/svg" hidden aria-hidden="true">
+    <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m19 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1"/><path d="m5 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M7 21h10"/></symbol>
+    <symbol id="i-percent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></symbol>
+    <symbol id="i-droplet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7"/></symbol>
+    <symbol id="i-heart-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="ic" width="20" height="20"><use href="#i-activity"/></svg>
+        </span>
+        <h1>健康記錄</h1>
+      </div>
+      <div class="topbar-actions">
+        <button id="logout" type="button" class="btn-ghost" hidden>
+          <svg class="ic" width="16" height="16" aria-hidden="true"><use href="#i-logout"/></svg>
+          <span>登出</span>
+        </button>
+      </div>
+    </div>
   </header>
 
   <main>
-    <section id="setup" hidden>
-      <h2>連線設定</h2>
+    <section id="setup" class="card auth-card" hidden>
+      <div class="card-head">
+        <span class="head-icon" aria-hidden="true"><svg class="ic" width="20" height="20"><use href="#i-sliders"/></svg></span>
+        <h2>連線設定</h2>
+      </div>
       <p class="hint">第一次使用：輸入您自己的 Supabase 專案網址與 anon（公開）金鑰。只存在這個瀏覽器，不會上傳到任何地方。切勿使用 service_role 金鑰。</p>
       <form id="setup-form">
         <div class="field">
@@ -30,13 +64,16 @@
           <label for="cfg-key">anon 金鑰</label>
           <input id="cfg-key" name="key" type="password" autocomplete="off" spellcheck="false" minlength="20" enterkeyhint="done" required>
         </div>
-        <button id="cfg-save" type="submit">儲存</button>
+        <button id="cfg-save" type="submit" class="btn-primary">儲存設定</button>
       </form>
       <p id="cfg-msg" class="msg" role="alert"></p>
     </section>
 
-    <section id="login" hidden>
-      <h2>登入</h2>
+    <section id="login" class="card auth-card" hidden>
+      <div class="card-head">
+        <span class="head-icon" aria-hidden="true"><svg class="ic" width="20" height="20"><use href="#i-activity"/></svg></span>
+        <h2>登入帳號</h2>
+      </div>
       <form id="login-form">
         <div class="field">
           <label for="login-email">Email</label>
@@ -46,64 +83,167 @@
           <label for="login-pass">密碼</label>
           <input id="login-pass" name="password" type="password" autocomplete="current-password" enterkeyhint="done" required>
         </div>
-        <button id="login-go" type="submit">登入</button>
+        <button id="login-go" type="submit" class="btn-primary">登入</button>
       </form>
       <button id="cfg-reset" type="button" class="link">更換連線設定</button>
       <p id="login-msg" class="msg" role="alert"></p>
     </section>
 
-    <section id="records" hidden>
-      <div class="toolbar">
-        <div id="type-tabs" class="tabs" role="tablist" aria-label="量測類型"></div>
-        <div id="range-tabs" class="tabs" role="tablist" aria-label="時間範圍"></div>
-        <div id="ctx-tabs" class="tabs" role="tablist" aria-label="測量情境" hidden></div>
-        <button id="reload" type="button">重新整理</button>
+    <section id="records" class="dashboard" hidden>
+      <div class="card control-card">
+        <div class="control-row">
+          <div id="type-tabs" class="tabs tabs-primary" role="tablist" aria-label="量測類型"></div>
+          <div class="action-group">
+            <button id="add-record" type="button" class="btn-primary">
+              <svg class="ic" width="16" height="16" aria-hidden="true"><use href="#i-plus"/></svg>
+              <span>新增紀錄</span>
+            </button>
+            <button id="reload" type="button" class="btn-secondary">
+              <svg class="ic" width="16" height="16" aria-hidden="true"><use href="#i-refresh"/></svg>
+              <span>重新整理</span>
+            </button>
+          </div>
+        </div>
+        <div class="control-row control-sub">
+          <div id="range-tabs" class="tabs tabs-subtle" role="tablist" aria-label="時間範圍"></div>
+          <div id="ctx-tabs" class="tabs tabs-subtle" role="tablist" aria-label="測量情境" hidden></div>
+        </div>
+        <div class="status-bar">
+          <p id="load-info" class="hint" role="status"></p>
+          <p id="list-msg" class="msg" role="status"></p>
+        </div>
       </div>
-      <div id="summary" class="summary"></div>
-      <p id="load-info" class="hint" role="status"></p>
-      <p id="list-msg" class="msg" role="status"></p>
-      <div id="chart-wrap" class="chart-wrap">
+
+      <div id="summary" class="kpi-grid" aria-label="統計摘要"></div>
+
+      <div id="chart-wrap" class="card chart-wrap">
         <h2 id="chart-title" class="chart-title"></h2>
         <div id="chart"></div>
         <div id="tooltip" class="tooltip" role="status" aria-live="polite" hidden></div>
       </div>
-      <details id="batch" class="batch">
-        <summary>批次匯入血糖機照片</summary>
-        <p class="hint">一次選多張照片：在瀏覽器本機辨識血糖數值（照片不會送到第三方），測量時間依照片的拍攝時間，核對後寫入雲端。辨識可能有誤，請逐列確認。</p>
-        <label>選擇照片（最多 60 張）<input id="batch-files" type="file" accept="image/*" multiple></label>
-        <p id="batch-msg" class="msg" role="status"></p>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="批次匯入照片清單">
+
+      <details id="batch" class="card batch">
+        <summary>
+          <svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-camera"/></svg>
+          <span>批次匯入血糖機照片</span>
+        </summary>
+        <div class="batch-body">
+          <p class="hint">一次選多張照片：在瀏覽器本機辨識血糖數值（照片不會送到第三方），測量時間依照片的拍攝時間，核對後寫入雲端。辨識可能有誤，請逐列確認。</p>
+          <label class="file-label">選擇照片（最多 60 張）<input id="batch-files" type="file" accept="image/*" multiple></label>
+          <p id="batch-msg" class="msg" role="status"></p>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="批次匯入照片清單">
+            <table>
+              <thead><tr><th scope="col">寫入</th><th scope="col">照片</th><th scope="col">血糖 mg/dL</th><th scope="col">測量時間（台北）</th><th scope="col">狀態</th></tr></thead>
+              <tbody id="batch-rows"></tbody>
+            </table>
+          </div>
+          <button id="batch-save" type="button" class="btn-primary" disabled>寫入雲端</button>
+        </div>
+      </details>
+
+      <div class="card table-card">
+        <div class="table-card-head">
+          <h2>歷史紀錄</h2>
+          <div class="toolbar export">
+            <span class="hint">匯出：</span>
+            <button id="exp-csv" type="button" class="btn-sm">
+              <svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+              <span>CSV</span>
+            </button>
+            <button id="exp-xlsx" type="button" class="btn-sm">
+              <svg class="ic" width="14" height="14" aria-hidden="true"><use href="#i-download"/></svg>
+              <span>Excel</span>
+            </button>
+            <button id="exp-all-csv" type="button" class="btn-sm">全部 CSV</button>
+            <button id="exp-all-xlsx" type="button" class="btn-sm">全部 Excel</button>
+          </div>
+        </div>
+        <p id="exp-msg" class="msg" role="status"></p>
+        <div class="table-wrap records-table-wrap" tabindex="0" role="region" aria-label="健康紀錄列表">
           <table>
-            <thead><tr><th scope="col">寫入</th><th scope="col">照片</th><th scope="col">血糖 mg/dL</th><th scope="col">測量時間（台北）</th><th scope="col">狀態</th></tr></thead>
-            <tbody id="batch-rows"></tbody>
+            <thead><tr><th scope="col">時間（台北）</th><th scope="col">數值</th><th scope="col">情境</th><th scope="col">來源</th><th scope="col">備註</th><th scope="col">照片</th><th scope="col">操作</th></tr></thead>
+            <tbody id="rows"></tbody>
           </table>
         </div>
-        <button id="batch-save" type="button" disabled>寫入雲端</button>
-      </details>
-      <div class="toolbar export">
-        <span class="hint">匯出（依目前的時間範圍）：</span>
-        <button id="exp-csv" type="button">CSV（目前類型）</button>
-        <button id="exp-xlsx" type="button">Excel（目前類型）</button>
-        <button id="exp-all-csv" type="button">CSV（全部類型）</button>
-        <button id="exp-all-xlsx" type="button">Excel（全部類型）</button>
-      </div>
-      <p id="exp-msg" class="msg" role="status"></p>
-      <div class="table-wrap records-table-wrap" tabindex="0" role="region" aria-label="健康紀錄列表">
-      <table>
-        <thead><tr><th scope="col">時間（台北）</th><th scope="col">數值</th><th scope="col">情境</th><th scope="col">來源</th><th scope="col">備註</th><th scope="col">照片</th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
       </div>
     </section>
   </main>
 
-  <dialog id="photo-modal" closedby="any" aria-label="血糖機照片">
+  <dialog id="photo-modal" class="modal" closedby="any" aria-label="血糖機照片">
     <div class="modal-box">
-      <form method="dialog" class="modal-bar">
-        <button id="photo-close" type="submit" autofocus>關閉</button>
-      </form>
+      <div class="modal-head">
+        <h2>血糖機照片</h2>
+        <form method="dialog">
+          <button id="photo-close" type="submit" class="btn-icon" aria-label="關閉照片" autofocus>
+            <svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+        </form>
+      </div>
       <p id="photo-msg" class="msg" role="status"></p>
       <img id="photo-img" alt="血糖機照片" hidden>
+    </div>
+  </dialog>
+
+  <dialog id="record-modal" class="modal modal-form" closedby="any" aria-labelledby="record-modal-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="record-modal-title">新增紀錄</h2>
+        <form method="dialog">
+          <button type="submit" class="btn-icon" aria-label="關閉編輯視窗">
+            <svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+        </form>
+      </div>
+      <form id="record-form">
+        <div class="field">
+          <label for="rec-type">量測類型</label>
+          <select id="rec-type" name="type">
+            <option value="WEIGHT">體重（kg）</option>
+            <option value="BODY_FAT">體脂率（%）</option>
+            <option value="BLOOD_GLUCOSE">血糖（mg/dL）</option>
+            <option value="BLOOD_PRESSURE">血壓（mmHg）</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label id="rec-val-label" for="rec-val">數值</label>
+            <input id="rec-val" name="value" type="number" inputmode="decimal" step="0.1" required autofocus>
+          </div>
+          <div id="rec-val2-wrap" class="field" hidden>
+            <label for="rec-val2">舒張壓（mmHg）</label>
+            <input id="rec-val2" name="value2" type="number" inputmode="numeric" step="1" min="30" max="160">
+          </div>
+        </div>
+        <div id="rec-ctx-wrap" class="field" hidden>
+          <label for="rec-ctx">血糖測量情境</label>
+          <select id="rec-ctx" name="context">
+            <option value="">不指定</option>
+            <option value="FASTING">空腹</option>
+            <option value="BEFORE_MEAL">餐前</option>
+            <option value="AFTER_MEAL">餐後</option>
+            <option value="BEDTIME">睡前</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="rec-time">測量時間（台北）</label>
+          <input id="rec-time" name="measured_at" type="datetime-local" required>
+        </div>
+        <div class="field">
+          <label for="rec-note">備註</label>
+          <input id="rec-note" name="note" type="text" maxlength="200" placeholder="選填，例如：飯後 2 小時、運動後">
+        </div>
+        <p id="rec-msg" class="msg" role="alert"></p>
+        <div class="modal-actions">
+          <button id="rec-delete" type="button" class="btn-danger" hidden>
+            <svg class="ic" width="15" height="15" aria-hidden="true"><use href="#i-trash"/></svg>
+            <span>刪除</span>
+          </button>
+          <div class="modal-actions-end">
+            <button id="rec-cancel" type="button" class="btn-secondary">取消</button>
+            <button id="rec-save" type="submit" class="btn-primary">儲存</button>
+          </div>
+        </div>
+      </form>
     </div>
   </dialog>
 

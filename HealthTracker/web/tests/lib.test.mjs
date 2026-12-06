@@ -5,6 +5,7 @@ import {
   contextLabel,
   rangeStart, normalizeBaseUrl, buildRecordsQuery, sessionNeedsRefresh,
   formatValue, formatTime, sourceLabel, summarize, isSafePhotoPath,
+  validateManualRecord, buildManualRecordPayload,
 } from '../lib.js';
 
 const NOW = Date.UTC(2026, 9, 19, 12, 0, 0);
@@ -143,4 +144,37 @@ test('isSafePhotoPath：只接受 <uuid>/<uuid>.jpg', () => {
   assert.equal(isSafePhotoPath(`${id}/${id}.jpg?x=1`), false);
   assert.equal(isSafePhotoPath(`${id}/../${id}.jpg`), false);
   assert.equal(isSafePhotoPath(null), false);
+});
+
+test('validateManualRecord：各類型範圍、血壓大小關係、未來時間與情境檢查', () => {
+  assert.equal(validateManualRecord({ type: 'WEIGHT', value: 65.5, measuredAt: NOW }, NOW), null);
+  assert.ok(validateManualRecord({ type: 'WEIGHT', value: 10, measuredAt: NOW }, NOW));
+  assert.equal(validateManualRecord({ type: 'BLOOD_PRESSURE', value: 120, value2: 80, measuredAt: NOW }, NOW), null);
+  assert.ok(validateManualRecord({ type: 'BLOOD_PRESSURE', value: 80, value2: 80, measuredAt: NOW }, NOW));
+  assert.ok(validateManualRecord({ type: 'BLOOD_GLUCOSE', value: 105, measuredAt: NOW + 10 * 60000 }, NOW));
+  assert.equal(validateManualRecord({ type: 'BLOOD_GLUCOSE', value: 105, measuredAt: NOW, context: 'FASTING' }, NOW), null);
+  assert.ok(validateManualRecord({ type: 'BLOOD_GLUCOSE', value: 105, measuredAt: NOW, context: 'INVALID' }, NOW));
+});
+
+test('buildManualRecordPayload：新增與編輯欄位組裝（含血糖情境與備註修剪）', () => {
+  const created = buildManualRecordPayload({
+    type: 'BLOOD_GLUCOSE', value: 110, measuredAt: NOW, context: 'AFTER_MEAL', note: ' 飯後 ', id: 'id-1', now: NOW,
+  });
+  assert.deepEqual(created, {
+    id: 'id-1', type: 'BLOOD_GLUCOSE', value: 110, value2: null, measured_at: NOW,
+    source: 'MANUAL', note: '飯後', created_at: NOW, updated_at: NOW, context: 'AFTER_MEAL',
+  });
+
+  const createdNoCtx = buildManualRecordPayload({
+    type: 'WEIGHT', value: 68.2, measuredAt: NOW, id: 'id-2', now: NOW,
+  });
+  assert.equal('context' in createdNoCtx, false);
+
+  const patched = buildManualRecordPayload({
+    existing: { id: 'id-1', context: 'AFTER_MEAL' },
+    type: 'BLOOD_GLUCOSE', value: 102, measuredAt: NOW, context: null, note: '修正', now: NOW + 1000,
+  });
+  assert.deepEqual(patched, {
+    value: 102, value2: null, measured_at: NOW, note: '修正', updated_at: NOW + 1000, context: null,
+  });
 });

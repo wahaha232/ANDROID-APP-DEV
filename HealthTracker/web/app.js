@@ -1,13 +1,16 @@
 import {
-  TYPES, RANGES, rangeStart, normalizeBaseUrl, buildRecordsQuery, sessionNeedsRefresh,
+  TYPES, VALUE_RANGES, RANGES, rangeStart, normalizeBaseUrl, buildRecordsQuery, sessionNeedsRefresh,
   formatValue, formatTime, sourceLabel, summarize, isSafePhotoPath, fetchAllPages, CONTEXT_LABELS, contextLabel,
+  validateManualRecord, buildManualRecordPayload,
 } from './lib.js';
 import { renderChart } from './chart.js';
-import { initBatch } from './batch.js';
+import { initBatch, toLocalInput, fromLocalInput } from './batch.js';
 import { toRows, toCsv, buildXlsx, exportFileName, EXPORT_HEADER } from './export.js';
 
 const CONFIG_KEY = 'ht.config'; // { url, key }：只存在這個瀏覽器
 const SESSION_KEY = 'ht.session'; // sessionStorage：關掉分頁就登出
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const TYPE_ICONS = { WEIGHT: 'scale', BODY_FAT: 'percent', BLOOD_GLUCOSE: 'droplet', BLOOD_PRESSURE: 'heart-pulse' };
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on) => { $(id).hidden = !on; };
@@ -17,7 +20,28 @@ const setMsg = (id, text, isErr = false) => {
   el.classList.toggle('err', isErr);
 };
 
-const state = { type: 'WEIGHT', range: '90', ctx: null, photoUrl: null, loadSeq: 0, photoSeq: 0 };
+function makeIcon(name, size = 15) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'ic');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+const state = {
+  type: 'WEIGHT',
+  range: '90',
+  ctx: null,
+  photoUrl: null,
+  loadSeq: 0,
+  photoSeq: 0,
+  editing: null,
+  confirmDelete: false,
+};
 const MAX_EXPORT_PAGES = 50; // 5 萬筆；超過就明確告知並取消匯出
 
 const loadConfig = () => {
@@ -110,7 +134,7 @@ function route() {
   if (cfg && s) loadRecords();
 }
 
-function buildTabs(containerId, items, current, onPick) {
+function buildTabs(containerId, items, current, onPick, iconMap = null) {
   const box = $(containerId);
   const buttons = items.map(([key, label]) => {
     const selected = key === current;
@@ -119,7 +143,10 @@ function buildTabs(containerId, items, current, onPick) {
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', String(selected));
     b.tabIndex = selected ? 0 : -1;
-    b.textContent = label;
+    if (iconMap?.[key]) b.append(makeIcon(iconMap[key], 15));
+    const span = document.createElement('span');
+    span.textContent = label;
+    b.append(span);
     b.addEventListener('click', () => {
       b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       onPick(key);
@@ -150,33 +177,43 @@ function renderCtxTabs() {
 }
 
 function renderTabs() {
-  buildTabs('type-tabs', Object.entries(TYPES).map(([k, v]) => [k, v.label]), state.type, (k) => { state.type = k; state.ctx = null; renderTabs(); loadRecords(); });
+  buildTabs(
+    'type-tabs',
+    Object.entries(TYPES).map(([k, v]) => [k, v.label]),
+    state.type,
+    (k) => { state.type = k; state.ctx = null; renderTabs(); loadRecords(); },
+    TYPE_ICONS,
+  );
   renderCtxTabs();
   buildTabs('range-tabs', RANGES.map((r) => [r.key, r.label]), state.range, (k) => { state.range = k; renderTabs(); loadRecords(); });
 }
 
 function renderSummary(records) {
   const box = $('summary');
-  box.replaceChildren();
   const s = summarize(records);
-  if (!s) return;
+  if (!s) { box.replaceChildren(); return; }
   const t = TYPES[state.type];
-  const item = (label, text) => {
-    const span = document.createElement('span');
-    span.append(`${label} `);
-    const b = document.createElement('b');
-    b.textContent = text;
-    span.append(b);
-    box.append(span);
+  const cards = [];
+  const item = (label, text, primary = false) => {
+    const card = document.createElement('div');
+    card.className = primary ? 'kpi-card kpi-primary' : 'kpi-card';
+    const lbl = document.createElement('span');
+    lbl.className = 'kpi-label';
+    lbl.textContent = label;
+    const val = document.createElement('b');
+    val.className = 'kpi-val';
+    val.textContent = text;
+    card.append(lbl, val);
+    cards.push(card);
   };
-  item('最新', formatValue(s.latest));
-  item('筆數', String(s.count));
+  item('最新', formatValue(s.latest), true);
+  item('筆數', `${s.count} 筆`);
   if (state.type !== 'BLOOD_PRESSURE') {
     const f = (v) => `${v.toFixed(t.digits)} ${t.unit}`;
     item('平均', f(s.avg));
     item('最低', f(s.min));
     item('最高', f(s.max));
-    if (s.count > 1) item('最新−最早', `${s.change > 0 ? '+' : s.change < 0 ? '−' : ''}${Math.abs(s.change).toFixed(t.digits)} ${t.unit}`);
+    if (s.count > 1) item('區間變化', `${s.change > 0 ? '+' : s.change < 0 ? '−' : ''}${Math.abs(s.change).toFixed(t.digits)} ${t.unit}`);
   } else if (s.diastolic) {
     // 血壓：收縮壓／舒張壓分別看平均與範圍（就醫時最常被問到）
     const sys = records.map((r) => r.value);
@@ -185,6 +222,7 @@ function renderSummary(records) {
     item('收縮壓範圍', `${Math.min(...sys)}–${Math.max(...sys)}`);
     item('舒張壓範圍', `${s.diastolic.min}–${s.diastolic.max}`);
   }
+  box.replaceChildren(...cards);
 }
 
 function renderRows(records) {
@@ -197,16 +235,41 @@ function renderRows(records) {
       if (cls) td.className = cls;
       return td;
     };
-    tr.append(cell(formatTime(r.measured_at)), cell(formatValue(r), 'val'), cell(contextLabel(r.context)), cell(sourceLabel(r.source)), cell(r.note ?? ''));
+    const badgeCell = (text, cls) => {
+      const td = document.createElement('td');
+      if (text) {
+        const span = document.createElement('span');
+        span.className = cls;
+        span.textContent = text;
+        td.append(span);
+      }
+      return td;
+    };
+    tr.append(
+      cell(formatTime(r.measured_at)),
+      cell(formatValue(r), 'val'),
+      badgeCell(contextLabel(r.context), 'badge badge-ctx'),
+      badgeCell(sourceLabel(r.source), 'badge'),
+      cell(r.note ?? ''),
+    );
     const photoTd = document.createElement('td');
     if (isSafePhotoPath(r.photo_object)) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = '查看';
+      b.className = 'btn-sm';
+      b.append(makeIcon('camera', 14), document.createTextNode('查看'));
       b.addEventListener('click', () => openPhoto(r.photo_object));
       photoTd.append(b);
     }
-    tr.append(photoTd);
+    const actionTd = document.createElement('td');
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn-sm';
+    editBtn.append(makeIcon('pencil', 14), document.createTextNode('編輯'));
+    editBtn.addEventListener('click', () => openRecordEditor(r));
+    actionTd.append(editBtn);
+
+    tr.append(photoTd, actionTd);
     return tr;
   });
   tbody.replaceChildren(...rows);
@@ -293,8 +356,21 @@ async function doExport(format, scope) {
   }
 }
 
+// ---------- Dialog 共用 light-dismiss 備援 ----------
+function enableLightDismissFallback(dialog) {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
+  const outside = (e) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+  dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) dialog.close(); });
+}
+
 // ---------- 照片 ----------
 const photoModal = $('photo-modal');
+enableLightDismissFallback(photoModal);
 
 function cleanupPhoto() {
   state.photoSeq++; // 讓還在路上的照片請求失效
@@ -311,17 +387,6 @@ function closePhoto() {
 }
 
 photoModal.addEventListener('close', cleanupPhoto);
-
-// 舊瀏覽器（不支援 <dialog closedby="any">）的點擊背景關閉備援
-if (!('closedBy' in HTMLDialogElement.prototype)) {
-  const outside = (e) => {
-    const r = photoModal.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  };
-  let pressedOutside = false;
-  photoModal.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
-  photoModal.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) photoModal.close(); });
-}
 
 async function openPhoto(path) {
   const seq = ++state.photoSeq;
@@ -344,6 +409,140 @@ async function openPhoto(path) {
     setMsg('photo-msg', e.status === 404 ? '照片不存在（可能只存在手機上，尚未上傳）' : e.message, true);
   }
 }
+
+// ---------- 手動新增／編輯／刪除紀錄 ----------
+const recordModal = $('record-modal');
+enableLightDismissFallback(recordModal);
+
+function syncRecordFields() {
+  const type = $('rec-type').value;
+  const t = TYPES[type];
+  const r = VALUE_RANGES[type];
+  const isBP = type === 'BLOOD_PRESSURE';
+  $('rec-val-label').textContent = isBP ? '收縮壓（mmHg）' : `數值（${t.unit}）`;
+  const valInput = $('rec-val');
+  valInput.min = String(r.min);
+  valInput.max = String(r.max);
+  valInput.step = String(r.step);
+  valInput.inputMode = r.step < 1 ? 'decimal' : 'numeric';
+  show('rec-val2-wrap', isBP);
+  $('rec-val2').required = isBP;
+  show('rec-ctx-wrap', type === 'BLOOD_GLUCOSE');
+}
+
+function resetDeleteConfirm() {
+  state.confirmDelete = false;
+  $('rec-delete').querySelector('span').textContent = '刪除';
+}
+
+function openRecordEditor(rec = null) {
+  state.editing = rec;
+  resetDeleteConfirm();
+  $('record-modal-title').textContent = rec ? '編輯紀錄' : '新增紀錄';
+  $('rec-type').value = rec ? rec.type : state.type;
+  $('rec-type').disabled = !!rec;
+  syncRecordFields();
+  $('rec-val').value = rec ? String(rec.value) : '';
+  $('rec-val2').value = rec?.value2 != null ? String(rec.value2) : '';
+  $('rec-ctx').value = rec?.context ?? '';
+  $('rec-time').value = toLocalInput(rec ? rec.measured_at : Date.now());
+  $('rec-note').value = rec?.note ?? '';
+  show('rec-delete', !!rec);
+  setMsg('rec-msg', '');
+  if (!recordModal.open) recordModal.showModal();
+  $('rec-val').focus();
+}
+
+recordModal.addEventListener('close', () => {
+  state.editing = null;
+  resetDeleteConfirm();
+  recordModal.returnValue = '';
+});
+
+$('rec-type').addEventListener('change', syncRecordFields);
+$('rec-cancel').addEventListener('click', () => recordModal.close());
+$('add-record').addEventListener('click', () => openRecordEditor(null));
+
+$('record-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const type = $('rec-type').value;
+  const value = $('rec-val').value === '' ? NaN : Number($('rec-val').value);
+  const value2 = type === 'BLOOD_PRESSURE'
+    ? ($('rec-val2').value === '' ? NaN : Number($('rec-val2').value))
+    : null;
+  const measuredAt = fromLocalInput($('rec-time').value);
+  const context = type === 'BLOOD_GLUCOSE' ? ($('rec-ctx').value || null) : null;
+  const note = $('rec-note').value;
+
+  const err = validateManualRecord({ type, value, value2, measuredAt, context });
+  if (err) { setMsg('rec-msg', err, true); return; }
+
+  $('rec-save').disabled = true;
+  $('rec-delete').disabled = true;
+  setMsg('rec-msg', '儲存中…');
+  try {
+    const payload = buildManualRecordPayload({
+      existing: state.editing,
+      type,
+      value,
+      value2,
+      measuredAt,
+      context,
+      note,
+      id: state.editing ? state.editing.id : crypto.randomUUID(),
+    });
+    if (state.editing) {
+      await authed(`/rest/v1/health_records?id=eq.${encodeURIComponent(state.editing.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(payload),
+      });
+    } else {
+      await authed('/rest/v1/health_records', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(payload),
+      });
+      if (state.type !== type) { state.type = type; state.ctx = null; renderTabs(); }
+    }
+    recordModal.close();
+    loadRecords();
+  } catch (ex) {
+    setMsg('rec-msg', ex.message, true);
+  } finally {
+    $('rec-save').disabled = false;
+    $('rec-delete').disabled = false;
+  }
+});
+
+$('rec-delete').addEventListener('click', async () => {
+  if (!state.editing) return;
+  if (!state.confirmDelete) {
+    state.confirmDelete = true;
+    $('rec-delete').querySelector('span').textContent = '確定刪除？';
+    setMsg('rec-msg', '再按一次「確定刪除？」即可刪除這筆紀錄。', true);
+    return;
+  }
+  $('rec-save').disabled = true;
+  $('rec-delete').disabled = true;
+  setMsg('rec-msg', '刪除中…');
+  try {
+    const now = Date.now();
+    await authed(`/rest/v1/health_records?id=eq.${encodeURIComponent(state.editing.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ deleted_at: now, updated_at: now }),
+    });
+    recordModal.close();
+    loadRecords();
+  } catch (ex) {
+    resetDeleteConfirm();
+    setMsg('rec-msg', ex.message, true);
+  } finally {
+    $('rec-save').disabled = false;
+    $('rec-delete').disabled = false;
+  }
+});
 
 // ---------- 事件 ----------
 $('setup-form').addEventListener('submit', (e) => {
@@ -390,7 +589,12 @@ $('login-form').addEventListener('submit', async (e) => {
   }
 });
 
-$('logout').addEventListener('click', () => { saveSession(null); closePhoto(); route(); });
+$('logout').addEventListener('click', () => {
+  saveSession(null);
+  closePhoto();
+  if (recordModal.open) recordModal.close();
+  route();
+});
 $('reload').addEventListener('click', loadRecords);
 $('exp-csv').addEventListener('click', () => doExport('csv', 'current'));
 $('exp-xlsx').addEventListener('click', () => doExport('xlsx', 'current'));

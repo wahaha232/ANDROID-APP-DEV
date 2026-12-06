@@ -6,6 +6,13 @@ export const TYPES = {
   BLOOD_PRESSURE: { label: '血壓', unit: 'mmHg', digits: 0 },
 };
 
+export const VALUE_RANGES = {
+  WEIGHT: { min: 20, max: 300, step: 0.1 },
+  BODY_FAT: { min: 2, max: 70, step: 0.1 },
+  BLOOD_GLUCOSE: { min: 20, max: 800, step: 1 },
+  BLOOD_PRESSURE: { min: 50, max: 260, step: 1, min2: 30, max2: 160 },
+};
+
 export const SOURCE_LABELS = {
   MANUAL: '手動輸入',
   OCR: '拍照辨識',
@@ -131,4 +138,43 @@ export async function fetchAllPages(fetchPage, { pageSize = 1000, maxPages = 50 
 
 export function isSafePhotoPath(path) {
   return typeof path === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/i.test(path);
+}
+
+/** 檢查手動新增／編輯紀錄的欄位；回傳錯誤訊息或 null（與 schema.sql 限制一致）。 */
+export function validateManualRecord({ type, value, value2 = null, measuredAt, context = null }, now = Date.now()) {
+  const range = VALUE_RANGES[type];
+  if (!range) return '不支援的量測類型';
+  if (!Number.isFinite(value) || value < range.min || value > range.max) {
+    return `${type === 'BLOOD_PRESSURE' ? '收縮壓' : '數值'}需在 ${range.min}–${range.max}`;
+  }
+  if (type === 'BLOOD_PRESSURE') {
+    if (!Number.isFinite(value2) || value2 < range.min2 || value2 > range.max2) {
+      return `舒張壓需在 ${range.min2}–${range.max2}`;
+    }
+    if (value2 >= value) return '舒張壓必須小於收縮壓';
+  }
+  if (!Number.isFinite(measuredAt)) return '測量時間不正確';
+  if (measuredAt > now + 5 * 60000) return '測量時間不能在未來';
+  if (type === 'BLOOD_GLUCOSE' && context && !Object.hasOwn(CONTEXT_LABELS, context)) {
+    return '不支援的血糖情境';
+  }
+  return null;
+}
+
+/** 組裝手動新增（POST）或編輯（PATCH）送往 Supabase 的欄位物件。 */
+export function buildManualRecordPayload({
+  existing = null, type, value, value2 = null, measuredAt, context = null, note = '', id = '', now = Date.now(),
+}) {
+  const cleanNote = String(note ?? '').trim();
+  const v2 = type === 'BLOOD_PRESSURE' ? value2 : null;
+  if (existing) {
+    const patch = { value, value2: v2, measured_at: measuredAt, note: cleanNote, updated_at: now };
+    if (type === 'BLOOD_GLUCOSE' && (context || existing.context)) patch.context = context || null;
+    return patch;
+  }
+  const rec = {
+    id, type, value, value2: v2, measured_at: measuredAt, source: 'MANUAL', note: cleanNote, created_at: now, updated_at: now,
+  };
+  if (type === 'BLOOD_GLUCOSE' && context) rec.context = context;
+  return rec;
 }
