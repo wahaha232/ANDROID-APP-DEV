@@ -1,0 +1,8 @@
+# mobsfscan 誤報／已評估項目忽略設定
+# 1. android_kotlin_aes_ecb：HealthTracker/ble/AesCcm.kt 實作 RFC 3610 AES-128-CCM（CTR + CBC-MAC），
+#    因 Android/JVM 跨版本未統一內建 JCA AES/CCM Provider，依標準以 AES/ECB/NoPadding 作為單一區塊原語，非直接以 ECB 加密明文。
+# 2. android_task_hijacking2：所有 Android 子專案皆於 build.gradle.kts 宣告 targetSdk >= 34（>= 29 已由系統防禦 StrandHogg 2.0），
+#    mobsfscan 僅讀靜態 AndroidManifest.xml 未讀 Gradle 設定導致誤報；HealthTracker 亦已於 Manifest 顯式宣告 taskAffinity=""。
+- ignore-rules:
+  - android_kotlin_aes_ecb
+  - android_task_hijacking2
