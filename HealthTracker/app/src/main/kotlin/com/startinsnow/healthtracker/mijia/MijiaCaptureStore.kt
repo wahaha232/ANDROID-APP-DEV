@@ -38,14 +38,21 @@ object MijiaCaptureStore {
     private val _event = MutableStateFlow<Event?>(null)
     val event: StateFlow<Event?> = _event.asStateFlow()
 
+    private val _connected = MutableStateFlow(false)
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
     @Volatile private var service: MijiaAccessibilityService? = null
 
     fun attach(service: MijiaAccessibilityService) {
         this.service = service
+        _connected.value = true
     }
 
     fun detach(service: MijiaAccessibilityService) {
-        if (this.service === service) this.service = null
+        if (this.service === service) {
+            this.service = null
+            _connected.value = false
+        }
     }
 
     fun isServiceConnected(): Boolean = service != null

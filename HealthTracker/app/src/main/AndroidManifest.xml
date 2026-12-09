@@ -66,10 +66,12 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 米家畫面讀取（無障礙服務）：使用者要自己到系統設定開啟 -->
+        <!-- 米家畫面讀取（無障礙服務）：使用者要自己到系統設定開啟。
+             Android 12+ 與小米/POCO 系統要求搭配 BIND_ACCESSIBILITY_SERVICE 且 exported="true"，
+             否則系統綁定或背景重連時可能拒絕或強制中斷服務。 -->
         <service
             android:name=".mijia.MijiaAccessibilityService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

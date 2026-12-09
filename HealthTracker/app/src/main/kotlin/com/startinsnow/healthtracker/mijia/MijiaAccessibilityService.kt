@@ -1,11 +1,14 @@
 package com.startinsnow.healthtracker.mijia
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.startinsnow.healthtracker.HealthTrackerApp
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,18 +20,24 @@ import kotlinx.coroutines.launch
  * 只監聽米家（見 res/xml/mijia_accessibility_config.xml），只解析體重／體脂率，不記錄其他畫面內容。
  * 必須由使用者自己到系統「無障礙」設定開啟；沒開啟就完全不運作。
  *
- * 成功率相關：
+ * 成功率與穩定性相關：
  * - 文字與 contentDescription 都會收集（米家有些版本把數字放在 contentDescription）。
  * - 先用嚴格解析；失敗再用寬鬆解析（沒有標題、沒有時間也能讀，時間用上次量測或現在推估）。
+ * - 所有視窗樹走訪、解析與背景寫入皆採 fail-soft 防護，避免 OEM 視窗切換例外導致系統強制中斷無障礙服務。
  * - 解析失敗時把畫面文字存到除錯區，設定頁可以查看；服務連線時也可從設定頁「立即讀取畫面」強制重讀。
  */
 class MijiaAccessibilityService : AccessibilityService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, e ->
+        Log.w(TAG, "背景匯入米家資料時發生例外", e)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private var lastSignature: String? = null
     private var lastFailureSignature: String? = null
+    @Volatile private var destroyed = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        destroyed = false
         MijiaCaptureStore.attach(this)
     }
 
@@ -37,6 +46,7 @@ class MijiaAccessibilityService : AccessibilityService() {
     private var trailingScheduled = false
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (destroyed) return
         if (event?.packageName?.toString() != MIJIA_PACKAGE) return
         // 米家畫面一直在更新，事件很密；每次都走訪整棵畫面樹很耗電，所以最多每 350ms 解析一次。
         // 被略過的事件補一次延後的解析，避免「最後一次畫面更新」沒被讀到。
@@ -46,22 +56,26 @@ class MijiaAccessibilityService : AccessibilityService() {
                 trailingScheduled = true
                 handler.postDelayed({
                     trailingScheduled = false
+                    if (destroyed) return@postDelayed
                     lastRunAt = android.os.SystemClock.elapsedRealtime()
-                    captureNow(force = false)
+                    runCatching { captureNow(force = false) }
+                        .onFailure { Log.w(TAG, "延後解析米家畫面失敗", it) }
                 }, MIN_INTERVAL_MS)
             }
             return
         }
         lastRunAt = t
-        captureNow(force = false)
+        runCatching { captureNow(force = false) }
+            .onFailure { Log.w(TAG, "解析米家畫面失敗", it) }
     }
 
     /** 解析目前米家畫面；回傳 true 表示這次有讀到一組體重／體脂率（不代表一定新增紀錄）。 */
     fun captureNow(force: Boolean): Boolean {
-        val root = rootInActiveWindow ?: return false
+        if (destroyed) return false
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return false
         val texts = ArrayList<UiText>()
         try {
-            if (root.packageName?.toString() != MIJIA_PACKAGE) return false
+            if (runCatching { root.packageName?.toString() }.getOrNull() != MIJIA_PACKAGE) return false
             collect(root, texts)
         } finally {
             recycleNode(root)
@@ -81,9 +95,10 @@ class MijiaAccessibilityService : AccessibilityService() {
         if (!force && signature == lastSignature) return true
 
         val raw = rawLines(texts)
-        val records = (application as HealthTrackerApp).records
+        val app = application as? HealthTrackerApp ?: return false
+        val records = app.records
         scope.launch {
-            try {
+            runCatching {
                 val result = records.importMijiaReading(MijiaScreenParser.toRecords(reading))
                 lastSignature = signature
                 val event = MijiaCaptureStore.Event(
@@ -96,8 +111,9 @@ class MijiaAccessibilityService : AccessibilityService() {
                 )
                 MijiaCaptureStore.saveLast(this@MijiaAccessibilityService, event)
                 MijiaCaptureStore.publish(event)
-            } catch (_: Exception) {
+            }.onFailure {
                 // 寫入失敗時不記住 lastSignature，讓下次事件可重試
+                Log.w(TAG, "寫入米家體脂計紀錄失敗", it)
             }
         }
         return true
@@ -132,13 +148,17 @@ class MijiaAccessibilityService : AccessibilityService() {
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<UiText>) {
         if (out.size >= MAX_NODES) return
         val rect = Rect()
-        node.getBoundsInScreen(rect)
-        val text = node.text?.toString()?.trim().orEmpty()
-        val desc = node.contentDescription?.toString()?.trim().orEmpty()
+        val text = runCatching {
+            node.getBoundsInScreen(rect)
+            node.text?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
+        val desc = runCatching { node.contentDescription?.toString()?.trim().orEmpty() }.getOrDefault("")
         if (text.isNotEmpty()) out += UiText(text, rect.left, rect.top, rect.right, rect.bottom)
         if (desc.isNotEmpty() && desc != text) out += UiText(desc, rect.left, rect.top, rect.right, rect.bottom)
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
+        val count = runCatching { node.childCount }.getOrDefault(0)
+        for (i in 0 until count) {
+            if (out.size >= MAX_NODES) return
+            val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
             try {
                 collect(child, out)
             } finally {
@@ -154,9 +174,21 @@ class MijiaAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        trailingScheduled = false
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        trailingScheduled = false
+        handler.removeCallbacksAndMessages(null)
+        MijiaCaptureStore.detach(this)
+        return super.onUnbind(intent)
+    }
 
     override fun onDestroy() {
+        destroyed = true
+        trailingScheduled = false
         handler.removeCallbacksAndMessages(null)
         MijiaCaptureStore.detach(this)
         scope.cancel()
@@ -164,6 +196,7 @@ class MijiaAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val TAG = "MijiaA11yService"
         const val MIJIA_PACKAGE = "com.xiaomi.smarthome"
         const val PREFS = "mijia_capture"
         const val KEY_LAST = "last"

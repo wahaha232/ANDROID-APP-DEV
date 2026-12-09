@@ -1,8 +1,13 @@
 package com.startinsnow.healthtracker.ui
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -316,10 +321,49 @@ fun ImportSection(records: HealthRecordRepository, cloud: CloudSync) {
     }
 }
 
-private fun isMijiaServiceEnabled(context: android.content.Context): Boolean {
-    val me = ComponentName(context, MijiaAccessibilityService::class.java).flattenToString()
+private fun isMijiaServiceEnabled(context: Context): Boolean {
+    val me = ComponentName(context, MijiaAccessibilityService::class.java)
     val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-    return enabled.split(':').any { it.equals(me, ignoreCase = true) }
+    val fullName = me.flattenToString()
+    val shortName = me.flattenToShortString()
+    return enabled.split(':').any { it.equals(fullName, ignoreCase = true) || it.equals(shortName, ignoreCase = true) }
+}
+
+/** 檢查系統 AccessibilityManager 是否實際將本服務列為運作中（區分「設定已勾選」與「被系統強制中斷」）。 */
+private fun isMijiaServiceRunningInSystem(context: Context): Boolean {
+    val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+    val me = ComponentName(context, MijiaAccessibilityService::class.java)
+    val list = runCatching { am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK) }.getOrDefault(emptyList())
+    return list.any { info ->
+        val si = info.resolveInfo?.serviceInfo ?: return@any false
+        si.packageName == me.packageName && si.name == me.className
+    }
+}
+
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
+}
+
+private fun openAppDetailsSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", context.packageName, null)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+/** 優先開啟小米／POCO 自啟動管理頁，若非小米裝置或無法開啟則退回本 App 資訊頁。 */
+private fun openAutoStartOrAppSettings(context: Context) {
+    val miuiAutoStart = Intent().apply {
+        component = ComponentName(
+            "com.miui.securitycenter",
+            "com.miui.permcenter.autostart.AutoStartManagementActivity",
+        )
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (runCatching { context.startActivity(miuiAutoStart); true }.getOrDefault(false)) return
+    openAppDetailsSettings(context)
 }
 
 /** 米家畫面讀取（無障礙服務）的狀態、進度條、最近結果、除錯文字與開啟入口。 */
@@ -328,8 +372,13 @@ private fun MijiaCaptureStatus(records: HealthRecordRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(isMijiaServiceEnabled(context)) }
+    var runningInSystem by remember { mutableStateOf(isMijiaServiceRunningInSystem(context)) }
+    var batteryUnrestricted by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
+    val connected by MijiaCaptureStore.connected.collectAsState()
     LifecycleResumeEffect(Unit) {
         enabled = isMijiaServiceEnabled(context) // 從系統設定回來時刷新
+        runningInSystem = isMijiaServiceRunningInSystem(context)
+        batteryUnrestricted = isIgnoringBatteryOptimizations(context)
         onPauseOrDispose {}
     }
     val event by MijiaCaptureStore.event.collectAsState()
@@ -367,14 +416,24 @@ private fun MijiaCaptureStatus(records: HealthRecordRepository) {
         }
     }
 
+    val isInterrupted = enabled && !connected
     Text(
         when {
             !enabled -> "米家畫面讀取：未開啟。開啟後，打開米家的 S400 頁面就會自動擷取體重與體脂率（只對米家有效）。"
-            MijiaCaptureStore.isServiceConnected() -> "米家畫面讀取：已開啟並連線。打開米家的 S400 頁面會自動讀取。"
-            else -> "米家畫面讀取：已開啟，服務尚未連線（打開一次米家或重新開機後會連上）。"
+            connected -> "米家畫面讀取：已開啟並連線。打開米家的 S400 頁面會自動讀取。"
+            runningInSystem -> "米家畫面讀取：系統已啟用，正在等待服務連線；若持續無回應，請關閉再重開無障礙開關。"
+            else -> "米家畫面讀取：已開啟，但無障礙服務被系統強制中斷（常見於 POCO／小米省電限制）。請先將本 App 設為「自啟動」與「省電策略：無限制」，再關閉並重新開啟無障礙開關。"
         },
         style = MaterialTheme.typography.bodySmall,
+        color = if (isInterrupted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
     )
+    if (isInterrupted || !batteryUnrestricted) {
+        Text(
+            if (batteryUnrestricted) "電池最佳化：已設為不受限制（若仍被 POCO 中斷，請檢查「自啟動」與多工鎖定）。"
+            else "電池最佳化：目前受系統省電限制，POCO／小米手機容易在背景強制中斷無障礙服務。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     Text("想補歷史紀錄：在米家 S400 頁面切到那一天的量測，畫面上出現哪一筆，就會讀哪一筆（已存過的不會重複）。", style = MaterialTheme.typography.bodySmall)
 
     last?.let { l ->
@@ -403,13 +462,19 @@ private fun MijiaCaptureStatus(records: HealthRecordRepository) {
         }) { Text("讀取米家 S400（浮動視窗）") }
         OutlinedButton(enabled = !awaiting, onClick = {
             val ok = MijiaCaptureStore.requestRefresh()
-            message = if (ok) "已請服務重新讀取目前畫面…" else "無障礙服務尚未連線。請先開啟無障礙設定，或打開一次米家。"
+            message = if (ok) "已請服務重新讀取目前畫面…" else "無障礙服務尚未連線或已被系統中斷。請先設為自啟動與省電無限制，再重開無障礙開關。"
         }) { Text("立即讀取畫面") }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("開啟無障礙設定") }
         context.packageManager.getLaunchIntentForPackage(MijiaAccessibilityService.MIJIA_PACKAGE)?.let {
             OutlinedButton(onClick = { context.startActivity(it) }) { Text("開啟米家") }
+        }
+    }
+    if (isInterrupted || !batteryUnrestricted) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { openAppDetailsSettings(context) }) { Text("App 電池／省電設定") }
+            OutlinedButton(onClick = { openAutoStartOrAppSettings(context) }) { Text("自啟動設定") }
         }
     }
 
