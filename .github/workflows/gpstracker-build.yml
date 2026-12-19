@@ -97,6 +97,7 @@ jobs:
         with:
           name: gpstracker-debug-apk
           path: GPSTracker/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
 
       - name: 資安關卡（發版必須通過資安檢查）
         if: ${{ (steps.signing.outputs.fixed == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.security.result != 'success' }}
