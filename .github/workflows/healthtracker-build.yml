@@ -132,12 +132,14 @@ jobs:
         with:
           name: healthtracker-debug-apk
           path: HealthTracker/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
 
       - name: Upload cloud-update package (arm64 APK + latest.json)
         uses: actions/upload-artifact@v4
         with:
           name: healthtracker-cloud-update
           path: HealthTracker/tools/update_out/
+          retention-days: 7
 
       - name: 資安關卡（發版必須通過資安檢查）
         if: ${{ (steps.signing.outputs.fixed == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main') && needs.security.result != 'success' }}
