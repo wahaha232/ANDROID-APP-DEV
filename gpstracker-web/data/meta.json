@@ -31,19 +31,19 @@
       "mode": "PUBLIC_TRANSPORT"
     },
     "afd27c76-6fe6-4109-bcd0-bb697714b436": {
-      "title": "隨機路線 1023-1811"
+      "title": "\u96A8\u6A5F\u8DEF\u7DDA 1023-1811"
     },
     "61c74cc7-6274-4aa3-a24a-c76f82c7804a": {
-      "title": "環大不列顛島（含時間）"
+      "title": "\u74B0\u5927\u4E0D\u5217\u985B\u5CF6\uFF08\u542B\u6642\u9593\uFF09"
     },
     "18da9ea2-e939-4f81-a04a-895dbd82379a": {
-      "title": "隨機路線 1027-1029"
+      "title": "\u96A8\u6A5F\u8DEF\u7DDA 1027-1029"
     },
     "ca1d1443-71b6-44a7-a911-da6ba579b526": {
-      "title": "環大不列顛島（含時間）"
+      "title": "\u74B0\u5927\u4E0D\u5217\u985B\u5CF6\uFF08\u542B\u6642\u9593\uFF09"
     },
     "9c3bccbd-46ab-475f-80c7-8eb1a1e8525c": {
-      "title": "美國 20 號公路 US Route 20（含時間・開車）"
+      "title": "\u7F8E\u570B 20 \u865F\u516C\u8DEF US Route 20\uFF08\u542B\u6642\u9593\u30FB\u958B\u8ECA\uFF09"
     },
     "7df43c15-0893-40b7-a0a7-214d66bf1496": {
       "title": "USA Perimeter Drive Loop (100k, timed)"
@@ -55,6 +55,9 @@
       "title": "",
       "notes": "",
       "mode": "PUBLIC_TRANSPORT"
+    },
+    "478437db-a349-4317-a7ae-176900fa2664": {
+      "title": "Walking Tanjung Piai to Nordkapp"
     }
   }
 }
