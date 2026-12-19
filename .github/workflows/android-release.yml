@@ -59,9 +59,11 @@ jobs:
         with:
           name: calculator-release-aab
           path: Calculator/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 7
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
           name: calculator-release-apk
           path: Calculator/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
