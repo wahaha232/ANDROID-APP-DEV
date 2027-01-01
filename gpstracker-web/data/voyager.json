@@ -1,6 +1,6 @@
 {
-  "updatedAt": 1798714978415,
-  "generatedAt": "2026-12-31",
+  "updatedAt": 1798801876424,
+  "generatedAt": "2027-01-01",
   "source": "NASA/JPL Horizons (https://ssd.jpl.nasa.gov/api/horizons.api)",
   "units": "km",
   "reference": {
@@ -12,15 +12,15 @@
   "probes": {
     "voyager1": {
       "horizonsId": "-31",
-      "fromSunKm": 25849706867,
-      "fromEarthKm": 25961289224,
-      "au": 172.794617640097
+      "fromSunKm": 25851165345,
+      "fromEarthKm": 25961926489,
+      "au": 172.804366957522
     },
     "voyager2": {
       "horizonsId": "-32",
-      "fromSunKm": 21672107808,
-      "fromEarthKm": 21784907388,
-      "au": 144.869092766609
+      "fromSunKm": 21673407833,
+      "fromEarthKm": 21786603937,
+      "au": 144.877782895639
     }
   }
 }
